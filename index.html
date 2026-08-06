@@ -1,0 +1,882 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>SDLC Runner — Powered by Parallax</title>
+  <style>
+    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+    html, body {
+      width:100%; height:100%;
+      background:#060612;
+      display:flex; align-items:center; justify-content:center;
+      overflow:hidden;
+    }
+    canvas { display:block; touch-action:none; cursor:pointer; }
+  </style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+// ── Canvas sizing (portrait) ────────────────────────────────────
+let W = 400, H = 710;
+function resize() {
+  const mw = Math.min(window.innerWidth, 420);
+  const mh = window.innerHeight;
+  if (mw / mh > 400/710) { H = mh; W = Math.round(H * 400/710); }
+  else { W = mw; H = Math.round(W * 710/400); }
+  canvas.width = W; canvas.height = H;
+  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+}
+resize();
+window.addEventListener('resize', resize);
+
+// ── Game data ───────────────────────────────────────────────────
+const OBSTACLES = [
+  {
+    q: "Which repo should I work on?",
+    icon: "🗂️",
+    opts: [
+      { t: "Search Confluence", f: "📄 Last updated 2021..." },
+      { t: "Ask in #engineering", f: "💬 Crickets... no reply" }
+    ]
+  },
+  {
+    q: "Who's the expert for this module?",
+    icon: "👤",
+    opts: [
+      { t: "Check git blame", f: "🤔 That dev left the team" },
+      { t: "Ask your buddy", f: "🏖️  They're on leave!" }
+    ]
+  }
+];
+
+const FAST_ANSWERS = [
+  "✅  Repo: glance-tv — Spaces EU",
+  "✅  Expert: @rahul — 47 commits here",
+  "✅  Reviewer: @priya — 12 similar PRs",
+  "✅  PR #4821 merged in 47 minutes 🚀",
+];
+
+// ── Road constants ──────────────────────────────────────────────
+function rl() { return Math.round(W * 0.23); }   // road left edge
+function rr() { return Math.round(W * 0.77); }   // road right edge
+function rw() { return rr() - rl(); }            // road width
+
+// ── Dashes & decorations ────────────────────────────────────────
+const NUM_DASHES = 14;
+const NUM_DECOS  = 8;
+let dashes = [], decos = [];
+
+function initScene() {
+  dashes = [];
+  for (let i = 0; i < NUM_DASHES; i++)
+    dashes.push({ y: (i / NUM_DASHES) * H });
+
+  decos = [];
+  for (let i = 0; i < NUM_DECOS; i++) {
+    const side = i % 2;
+    const halfBand = rl() * 0.5;
+    const xOff = 10 + (i * 13) % (rl() - 24);
+    decos.push({
+      y : (i / NUM_DECOS) * H - 30,
+      side,
+      xOff,
+      type: i % 3,           // 0=tree, 1=bush, 2=lamp
+      size: 15 + (i * 7) % 12,
+      hue : (i * 23) % 60
+    });
+  }
+}
+initScene();
+
+// ── State ───────────────────────────────────────────────────────
+let state = 'title';  // title | obstacle | parallax | transform | fast | end
+let obsIdx   = 0;
+let optTried = [false, false];
+let optFails = ['', ''];      // failure text per option
+let hurtLvl  = 0;
+let wobbleTimer = 0;
+let wobbleDir   = 0;
+let nextObsTimer = 0;
+let frameT   = 0;
+let scrollY  = 0;
+let baseSpeed   = 2.2;
+let fastSpeed   = 7.5;
+let curSpeed    = baseSpeed;
+
+// Transform
+let transformT = 0;
+
+// Fast phase
+let fastIdx   = 0;
+let fastTimer = 0;
+
+// Confetti
+let confetti = [];
+
+// ── Input ───────────────────────────────────────────────────────
+function handleTap(x, y) {
+  const left = x < W / 2;
+  if (state === 'title')    { startGame(); return; }
+  if (state === 'obstacle') { if (wobbleTimer > 0 || nextObsTimer > 0) return; tryOption(left ? 0 : 1); return; }
+  if (state === 'parallax') {
+    const bx = W/2, by = H * 0.54, bw = W * 0.55, bh = 52;
+    if (Math.abs(x - bx) < bw/2 && Math.abs(y - by) < bh/2) useParallax();
+    return;
+  }
+  if (state === 'end') { state = 'title'; resetAll(); }
+}
+
+canvas.addEventListener('click', e => {
+  const r = canvas.getBoundingClientRect();
+  handleTap(e.clientX - r.left, e.clientY - r.top);
+});
+canvas.addEventListener('touchstart', e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  const t = e.changedTouches[0];
+  handleTap(t.clientX - r.left, t.clientY - r.top);
+}, { passive: false });
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft')  handleTap(0, H/2);
+  if (e.key === 'ArrowRight') handleTap(W, H/2);
+  if (e.key === 'Enter' || e.key === ' ') handleTap(W/2, H/2);
+});
+
+// ── Game logic ──────────────────────────────────────────────────
+function startGame() {
+  state = 'obstacle';
+  obsIdx = 0;
+  optTried = [false, false];
+  optFails = ['', ''];
+  hurtLvl = 0;
+}
+
+function resetAll() {
+  obsIdx = 0; optTried = [false, false]; optFails = ['', ''];
+  hurtLvl = 0; wobbleTimer = 0; nextObsTimer = 0;
+  transformT = 0; fastIdx = 0; fastTimer = 0;
+  curSpeed = baseSpeed; confetti = [];
+  scrollY = 0; initScene();
+}
+
+function tryOption(idx) {
+  if (optTried[0] || optTried[1]) return;  // block once any answer is chosen
+  optTried[idx] = true;
+  optFails[idx] = OBSTACLES[obsIdx].opts[idx].f;
+  hurtLvl++;
+  wobbleTimer = 36;
+  wobbleDir   = idx;
+
+  // Each wrong tap slows the runner
+  curSpeed = Math.max(0.45, baseSpeed - hurtLvl * 0.62);
+
+  nextObsTimer = 70;  // advance immediately after first wrong answer
+}
+
+function advanceObstacle() {
+  obsIdx++;
+  if (obsIdx >= OBSTACLES.length) { state = 'parallax'; return; }
+  optTried = [false, false]; optFails = ['', ''];
+  // Reset speed for the next obstacle (new problem, fresh start — until they fail again)
+  curSpeed = baseSpeed;
+  state = 'obstacle';
+}
+
+function useParallax() { state = 'transform'; transformT = 0; }
+
+function spawnConfetti() {
+  confetti = [];
+  const cols = ['#a78bfa','#7c3aed','#ffd700','#f472b6','#34d399','#60a5fa'];
+  for (let i = 0; i < 90; i++) {
+    confetti.push({
+      x: Math.random() * W, y: -20 - Math.random() * 120,
+      vx: (Math.random() - 0.5) * 4.5,
+      vy: 1.8 + Math.random() * 3.2,
+      rot: Math.random() * Math.PI * 2,
+      rotV: (Math.random() - 0.5) * 0.25,
+      color: cols[Math.floor(Math.random() * cols.length)],
+      w: 7 + Math.random() * 6, h: 3 + Math.random() * 5
+    });
+  }
+}
+
+// ── Update ──────────────────────────────────────────────────────
+function update() {
+  frameT++;
+
+  // Scroll
+  scrollY += curSpeed;
+  for (const d of dashes) { d.y += curSpeed; if (d.y > H) d.y -= H; }
+  for (const d of decos)  { d.y += curSpeed * 0.92; if (d.y > H + 80) d.y -= H + 160; }
+
+  if (wobbleTimer > 0) wobbleTimer--;
+
+  if (nextObsTimer > 0) {
+    nextObsTimer--;
+    if (nextObsTimer === 0) advanceObstacle();
+  }
+
+  if (state === 'transform') {
+    transformT++;
+    if (transformT >= 88) { state = 'fast'; curSpeed = fastSpeed; fastIdx = 0; fastTimer = 0; }
+  }
+
+  if (state === 'fast') {
+    fastTimer++;
+    if (fastTimer > 65) {
+      fastTimer = 0; fastIdx++;
+      if (fastIdx >= FAST_ANSWERS.length) { state = 'end'; spawnConfetti(); }
+    }
+  }
+
+  for (const c of confetti) {
+    c.x += c.vx; c.y += c.vy; c.vy += 0.06; c.rot += c.rotV;
+  }
+}
+
+// ── Drawing helpers ─────────────────────────────────────────────
+function rr2(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y);
+  ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+  ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+  ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+  ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x, y, x+r, y);
+  ctx.closePath();
+}
+
+function wrapText(text, x, y, maxW, lh) {
+  const words = text.split(' '); let line = '', cy = y;
+  for (const w of words) {
+    const test = line ? line + ' ' + w : w;
+    if (ctx.measureText(test).width > maxW && line) {
+      ctx.fillText(line, x, cy); line = w; cy += lh;
+    } else line = test;
+  }
+  ctx.fillText(line, x, cy);
+}
+
+// ── Scene drawing ────────────────────────────────────────────────
+function drawScene(fast) {
+  // Side terrain
+  ctx.fillStyle = fast ? '#0e1a0e' : '#0d1a0d';
+  ctx.fillRect(0, 0, rl(), H);
+  ctx.fillRect(rr(), 0, W - rr(), H);
+
+  // Road surface
+  const rdGrd = ctx.createLinearGradient(rl(), 0, rr(), 0);
+  rdGrd.addColorStop(0, '#161626'); rdGrd.addColorStop(0.5, '#1a1a30'); rdGrd.addColorStop(1, '#161626');
+  ctx.fillStyle = rdGrd;
+  ctx.fillRect(rl(), 0, rw(), H);
+
+  // Road edge lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(rl(), 0); ctx.lineTo(rl(), H); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(rr(), 0); ctx.lineTo(rr(), H); ctx.stroke();
+
+  // Center dashes
+  const dh = H / 18;
+  ctx.fillStyle = fast ? 'rgba(167,139,250,0.55)' : 'rgba(255,255,255,0.45)';
+  for (const d of dashes) {
+    const y = ((d.y % H) + H) % H;
+    ctx.fillRect(W/2 - 2, y, 4, dh * 0.55);
+  }
+
+  // Side decorations
+  for (const d of decos) {
+    const y = ((d.y % H) + H) % H;
+    const x = d.side === 0
+      ? rl() - d.xOff - d.size * 0.5
+      : rr() + d.xOff + d.size * 0.5;
+
+    if (d.type === 0) {
+      // Tree
+      ctx.fillStyle = `hsl(${120 + d.hue}, 45%, 22%)`;
+      ctx.beginPath(); ctx.arc(x, y, d.size * 0.75, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = `hsl(${120 + d.hue}, 55%, 32%)`;
+      ctx.beginPath(); ctx.arc(x - d.size*0.2, y - d.size*0.2, d.size * 0.52, 0, Math.PI*2); ctx.fill();
+    } else if (d.type === 1) {
+      // Bush
+      ctx.fillStyle = `hsl(${110 + d.hue}, 40%, 20%)`;
+      ctx.beginPath(); ctx.ellipse(x, y, d.size * 0.9, d.size * 0.55, 0, 0, Math.PI*2); ctx.fill();
+    } else {
+      // Lamp post
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(x - 2, y - d.size * 1.6, 4, d.size * 1.6);
+      ctx.fillStyle = fast ? '#ffd70066' : '#ffeaa744';
+      ctx.beginPath(); ctx.arc(x, y - d.size * 1.6, 6, 0, Math.PI*2); ctx.fill();
+      if (fast) {
+        ctx.fillStyle = 'rgba(255,215,0,0.12)';
+        ctx.beginPath(); ctx.arc(x, y - d.size * 1.6, 18, 0, Math.PI*2); ctx.fill();
+      }
+    }
+  }
+
+  // Speed lines on road when fast
+  if (fast) {
+    ctx.strokeStyle = 'rgba(167,139,250,0.12)'; ctx.lineWidth = 1;
+    for (let i = 0; i < 5; i++) {
+      const lx = rl() + 10 + i * (rw() / 5);
+      ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, H); ctx.stroke();
+    }
+  }
+}
+
+// ── Runner (top-down, seen from behind) ──────────────────────────
+function drawRunner(cx, cy, fast, hurt, wobX) {
+  ctx.save();
+  ctx.translate(cx + wobX, cy);
+
+  const lp = frameT * (fast ? 0.24 : 0.085);
+  const ls = Math.sin(lp);
+
+  if (!fast) {
+    // ── Slow / tired developer runner ──
+    const legSwing = ls * 9;
+
+    // Hoodie colour — neutral gray, shifts red with hurt
+    const hR = Math.round(74  + (165 - 74)  * hurt / 2);
+    const hG = Math.round(85  + (44  - 85)  * hurt / 2);
+    const hB = Math.round(104 + (44  - 104) * hurt / 2);
+    const hoodieCol  = `rgb(${hR},${hG},${hB})`;
+    const hoodieDark = `rgb(${Math.round(hR*0.65)},${Math.round(hG*0.65)},${Math.round(hB*0.65)})`;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath(); ctx.ellipse(0, 24, 14, 5, 0, 0, Math.PI*2); ctx.fill();
+
+    // Legs — dark jeans
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath(); ctx.ellipse(-7, 14 + legSwing, 5, 10, 0.1, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(7, 14 - legSwing, 5, 10, -0.1, 0, Math.PI*2); ctx.fill();
+
+    // Shoes
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath(); ctx.ellipse(-7, 22 + legSwing, 6, 4, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(7, 22 - legSwing, 6, 4, 0, 0, Math.PI*2); ctx.fill();
+
+    // Hood hanging behind the head (back-view hoodie detail)
+    ctx.fillStyle = hoodieDark;
+    ctx.beginPath();
+    ctx.moveTo(-10, -9);
+    ctx.quadraticCurveTo(-13, -21, 0, -23);
+    ctx.quadraticCurveTo(13, -21, 10, -9);
+    ctx.closePath(); ctx.fill();
+
+    // Hoodie body
+    ctx.fillStyle = hoodieCol;
+    ctx.beginPath();
+    ctx.moveTo(-13, 4); ctx.quadraticCurveTo(-15, -4, -10, -9);
+    ctx.lineTo(10, -9); ctx.quadraticCurveTo(15, -4, 13, 4);
+    ctx.closePath(); ctx.fill();
+
+    // Center back seam
+    ctx.strokeStyle = hoodieDark; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(0, 3); ctx.stroke();
+
+    // Arms
+    const as = Math.sin(lp + Math.PI) * 0.55;
+    ctx.fillStyle = hoodieCol;
+    ctx.save(); ctx.translate(-13, -3); ctx.rotate(-0.3 + as);
+    ctx.fillRect(-3, 0, 5, 13); ctx.restore();
+    ctx.save(); ctx.translate(13, -3); ctx.rotate(0.3 - as);
+    ctx.fillRect(-2, 0, 5, 13); ctx.restore();
+
+    // Head
+    ctx.fillStyle = '#c8a882';
+    ctx.beginPath(); ctx.arc(0, -19, 12, 0, Math.PI*2); ctx.fill();
+
+    // Ears
+    ctx.fillStyle = '#b89870';
+    ctx.beginPath(); ctx.ellipse(-12, -19, 3, 4, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(12, -19, 3, 4, 0, 0, Math.PI*2); ctx.fill();
+
+    // Messy dev hair
+    ctx.fillStyle = '#2d1f0f';
+    ctx.beginPath(); ctx.arc(0, -23, 11, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#3d2b1f';
+    ctx.beginPath(); ctx.arc(-8, -30, 4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(3, -32, 3.5, 0, Math.PI*2); ctx.fill();
+
+    // Sweat if hurt
+    if (hurt >= 1) {
+      ctx.fillStyle = '#60c8f0';
+      ctx.beginPath(); ctx.ellipse(-16, -14, 2.5, 3.5, 0.4, 0, Math.PI*2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(16, -11, 2, 3, -0.3, 0, Math.PI*2); ctx.fill();
+    }
+    if (hurt >= 2) {
+      ctx.fillStyle = 'rgba(255,100,100,0.7)';
+      ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('!!', 0, -36);
+    }
+
+    // Floating nametag — pick longest label that fits within road width
+    const tagCandidates = ['inmobi-glance developer', 'developer'];
+    const tagPad = 6, tagH = 13, maxTagW = 110;
+    ctx.font = '7.5px Segoe UI, system-ui';
+    let tagText = null;
+    for (const tt of tagCandidates) {
+      if (ctx.measureText(tt).width + tagPad * 2 <= maxTagW) { tagText = tt; break; }
+    }
+    if (tagText) {
+      const tw = ctx.measureText(tagText).width;
+      const tx = -tw / 2 - tagPad, ty = 30;
+      ctx.fillStyle = 'rgba(15,23,42,0.78)';
+      rr2(ctx, tx, ty, tw + tagPad * 2, tagH, 4); ctx.fill();
+      ctx.strokeStyle = 'rgba(100,116,139,0.45)'; ctx.lineWidth = 0.8;
+      rr2(ctx, tx, ty, tw + tagPad * 2, tagH, 4); ctx.stroke();
+      ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center';
+      ctx.fillText(tagText, 0, ty + tagH - 3);
+    }
+
+  } else {
+    // ── Fast / Parallax runner ──
+    const legSwing = ls * 15;
+
+    // Speed lines trailing behind
+    for (let i = 0; i < 7; i++) {
+      const lx = (i % 2 === 0) ? -18 : -26;
+      const ly = 26 + i * 8;
+      ctx.strokeStyle = `rgba(167,139,250,${0.55 - i*0.07})`;
+      ctx.lineWidth = 2.5 - i * 0.2;
+      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 24, ly); ctx.stroke();
+    }
+
+    // Shadow
+    ctx.fillStyle = 'rgba(124,58,237,0.28)';
+    ctx.beginPath(); ctx.ellipse(5, 26, 20, 6, 0.2, 0, Math.PI*2); ctx.fill();
+
+    // Legs (purple tights)
+    ctx.fillStyle = '#4f46e5';
+    ctx.beginPath(); ctx.ellipse(-7, 14 + legSwing, 5, 12, 0.1, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(7, 14 - legSwing, 5, 12, -0.1, 0, Math.PI*2); ctx.fill();
+
+    // White sneakers
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.ellipse(-7, 24 + legSwing, 7, 4, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(7, 24 - legSwing, 7, 4, 0, 0, Math.PI*2); ctx.fill();
+
+    // Body (Parallax jacket)
+    const jGrd = ctx.createLinearGradient(-14, -10, 14, -10);
+    jGrd.addColorStop(0, '#6d28d9'); jGrd.addColorStop(0.5, '#7c3aed'); jGrd.addColorStop(1, '#6d28d9');
+    ctx.fillStyle = jGrd;
+    ctx.beginPath();
+    ctx.moveTo(-14, 5); ctx.quadraticCurveTo(-16, -5, -11, -10);
+    ctx.lineTo(11, -10); ctx.quadraticCurveTo(16, -5, 14, 5);
+    ctx.closePath(); ctx.fill();
+
+    // P logo on back
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center';
+    ctx.fillText('P', 0, -3);
+
+    // Arms
+    const as2 = Math.sin(lp + Math.PI) * 0.65;
+    ctx.fillStyle = '#6d28d9';
+    ctx.save(); ctx.translate(-14, -4); ctx.rotate(-0.4 + as2);
+    ctx.fillRect(-3, 0, 6, 14); ctx.restore();
+    ctx.save(); ctx.translate(14, -4); ctx.rotate(0.4 - as2);
+    ctx.fillRect(-3, 0, 6, 14); ctx.restore();
+
+    // Glow aura
+    const ga = ctx.createRadialGradient(0, -20, 3, 0, -20, 28);
+    ga.addColorStop(0, 'rgba(167,139,250,0.55)'); ga.addColorStop(1, 'rgba(167,139,250,0)');
+    ctx.fillStyle = ga;
+    ctx.beginPath(); ctx.arc(0, -20, 28, 0, Math.PI*2); ctx.fill();
+
+    // Head
+    ctx.fillStyle = '#c8a882';
+    ctx.beginPath(); ctx.arc(0, -20, 12, 0, Math.PI*2); ctx.fill();
+
+    // Ears
+    ctx.fillStyle = '#b89870';
+    ctx.beginPath(); ctx.ellipse(-12, -20, 3, 4.5, 0, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(12, -20, 3, 4.5, 0, 0, Math.PI*2); ctx.fill();
+
+    // Spiky golden hair
+    ctx.fillStyle = '#ffd700';
+    for (let s = 0; s < 8; s++) {
+      const a = (s / 7) * Math.PI - Math.PI;
+      const r1 = 12, r2 = 21, da = 0.2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a - da)*r1, -20 + Math.sin(a - da)*r1);
+      ctx.lineTo(Math.cos(a)*r2,      -20 + Math.sin(a)*r2);
+      ctx.lineTo(Math.cos(a + da)*r1, -20 + Math.sin(a + da)*r1);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+}
+
+// ── UI panels ────────────────────────────────────────────────────
+function drawObstacleUI() {
+  const obs = OBSTACLES[obsIdx];
+  const cx = W / 2;
+
+  // Question card (top)
+  ctx.fillStyle = 'rgba(10,10,28,0.93)';
+  rr2(ctx, 10, 8, W - 20, H * 0.215, 14); ctx.fill();
+  ctx.strokeStyle = 'rgba(124,58,237,0.4)'; ctx.lineWidth = 1.5;
+  rr2(ctx, 10, 8, W - 20, H * 0.215, 14); ctx.stroke();
+
+  ctx.font = '22px serif'; ctx.textAlign = 'center';
+  ctx.fillText(obs.icon, cx, 36);
+
+  ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 14px Segoe UI, system-ui';
+  ctx.fillText(obs.q, cx, 58);
+
+  ctx.fillStyle = '#64748b'; ctx.font = '11px Segoe UI, system-ui';
+  ctx.fillText(`Obstacle ${obsIdx + 1} of ${OBSTACLES.length}`, cx, 76);
+
+  // Progress dots
+  for (let i = 0; i < OBSTACLES.length; i++) {
+    ctx.fillStyle = i < obsIdx ? '#34d399' : i === obsIdx ? '#7c3aed' : '#334155';
+    ctx.beginPath(); ctx.arc(cx + (i - (OBSTACLES.length-1)/2) * 16, 92, 4, 0, Math.PI*2); ctx.fill();
+  }
+
+  // Tap zone hints (translucent L / R overlays)
+  const hz = H * 0.27;
+  const hh = H * 0.54;
+  ctx.fillStyle = 'rgba(124,58,237,0.04)';
+  ctx.fillRect(0, hz, W/2, hh);
+  ctx.fillStyle = 'rgba(79,70,229,0.04)';
+  ctx.fillRect(W/2, hz, W/2, hh);
+  ctx.strokeStyle = 'rgba(124,58,237,0.12)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(W/2, hz); ctx.lineTo(W/2, hz + hh); ctx.stroke();
+
+  // Arrow hints
+  ctx.fillStyle = 'rgba(167,139,250,0.25)';
+  ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center';
+  const arrowY = H * 0.48;
+  ctx.fillText('◀', W * 0.15, arrowY);
+  ctx.fillText('▶', W * 0.85, arrowY);
+
+  // Option panels at bottom
+  const py   = H * 0.81;
+  const ph   = H * 0.165;
+  const pad  = 9;
+  const pw   = W / 2 - pad * 1.5;
+
+  for (let i = 0; i < 2; i++) {
+    const px = i === 0 ? pad : W/2 + pad * 0.5;
+    const tried = optTried[i];
+
+    ctx.fillStyle = tried ? 'rgba(90,20,20,0.82)' : 'rgba(20,20,50,0.88)';
+    rr2(ctx, px, py, pw, ph, 12); ctx.fill();
+    ctx.strokeStyle = tried ? '#ef4444' : (wobbleDir === i && wobbleTimer > 0 ? '#f97316' : '#7c3aed88');
+    ctx.lineWidth = tried ? 1.5 : 1.2;
+    rr2(ctx, px, py, pw, ph, 12); ctx.stroke();
+
+    const textX = px + pw / 2;
+    ctx.textAlign = 'center';
+
+    if (tried) {
+      // Original option name (dimmed, struck through via two lines)
+      ctx.fillStyle = '#6b7280'; ctx.font = '11px Segoe UI, system-ui';
+      const optLabel = obs.opts[i].t;
+      const tw = ctx.measureText(optLabel).width;
+      ctx.fillText(optLabel, textX, py + 17);
+      ctx.strokeStyle = '#6b7280'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(textX - tw/2, py + 13); ctx.lineTo(textX + tw/2, py + 13); ctx.stroke();
+
+      // Divider
+      ctx.strokeStyle = '#ef444444'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px + 10, py + 26); ctx.lineTo(px + pw - 10, py + 26); ctx.stroke();
+
+      // Failure reason
+      ctx.fillStyle = '#fca5a5'; ctx.font = 'bold 11px Segoe UI, system-ui';
+      ctx.fillText('✗', textX, py + 40);
+      ctx.fillStyle = '#ef4444'; ctx.font = '10.5px Segoe UI, system-ui';
+      wrapText(optFails[i], textX, py + 54, pw - 14, 13);
+    } else {
+      ctx.fillStyle = '#94a3b8'; ctx.font = '10px Segoe UI, system-ui';
+      ctx.fillText(i === 0 ? '◀  TAP LEFT' : 'TAP RIGHT  ▶', textX, py + 17);
+      ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 12px Segoe UI, system-ui';
+      wrapText(obs.opts[i].t, textX, py + 34, pw - 12, 14);
+    }
+  }
+
+  // "Both failed" message
+  if (nextObsTimer > 0) {
+    const alpha = Math.min(1, nextObsTimer / 25);
+    ctx.save(); ctx.globalAlpha = alpha;
+    ctx.fillStyle = 'rgba(10,10,28,0.9)';
+    rr2(ctx, W/2 - 120, H * 0.49, 240, 38, 10); ctx.fill();
+    ctx.fillStyle = '#f97316'; ctx.font = 'bold 13px Segoe UI, system-ui';
+    ctx.textAlign = 'center';
+    ctx.fillText('😤  That didn\'t work... next!', W/2, H * 0.49 + 24);
+    ctx.restore();
+  }
+}
+
+function drawParallaxScreen() {
+  const cx = W / 2;
+
+  // Desperation card at top
+  ctx.fillStyle = 'rgba(10,10,28,0.93)';
+  rr2(ctx, 10, 8, W - 20, H * 0.215, 14); ctx.fill();
+  ctx.strokeStyle = 'rgba(124,58,237,0.4)'; ctx.lineWidth = 1.5;
+  rr2(ctx, 10, 8, W - 20, H * 0.215, 14); ctx.stroke();
+
+  ctx.font = '26px serif'; ctx.textAlign = 'center'; ctx.fillText('😩', cx, 36);
+  ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 14px Segoe UI, system-ui';
+  ctx.fillText('Nothing is working!', cx, 60);
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px Segoe UI, system-ui';
+  ctx.fillText('You tried everything...', cx, 80);
+  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 11px Segoe UI, system-ui';
+  ctx.fillText('There has to be a better way.', cx, 98);
+
+  // Glowing USE PARALLAX button
+  const by = H * 0.54;
+  const bw = W * 0.58, bh = 52;
+  const pulse = (Math.sin(frameT * 0.09) + 1) * 0.5;
+
+  // Outer glow
+  const glow = ctx.createRadialGradient(cx, by, 0, cx, by, 130);
+  glow.addColorStop(0, `rgba(124,58,237,${0.28 + pulse*0.18})`);
+  glow.addColorStop(1, 'rgba(124,58,237,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, by - 90, W, 180);
+
+  // Button
+  const bGrd = ctx.createLinearGradient(cx - bw/2, by, cx + bw/2, by);
+  bGrd.addColorStop(0, '#7c3aed'); bGrd.addColorStop(1, '#4f46e5');
+  ctx.fillStyle = bGrd;
+  rr2(ctx, cx - bw/2, by - bh/2, bw, bh, 26); ctx.fill();
+
+  // Shimmer
+  ctx.fillStyle = `rgba(255,255,255,${0.07 + pulse*0.06})`;
+  rr2(ctx, cx - bw/2, by - bh/2, bw, bh/2, 26); ctx.fill();
+
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 17px Segoe UI, system-ui';
+  ctx.textAlign = 'center'; ctx.fillText('⚡  USE PARALLAX', cx, by + 6);
+
+  // Pulse ring
+  ctx.strokeStyle = `rgba(167,139,250,${0.35 + pulse*0.45})`;
+  ctx.lineWidth = 2;
+  rr2(ctx, cx - bw/2 - pulse*9, by - bh/2 - pulse*9, bw + pulse*18, bh + pulse*18, 26 + pulse*9);
+  ctx.stroke();
+}
+
+function drawFastAnswerOverlay() {
+  if (fastIdx >= FAST_ANSWERS.length) return;
+  const t = fastTimer / 65;
+  const alpha = t < 0.15 ? t/0.15 : t > 0.75 ? (1-t)/0.25 : 1;
+  const msgY = H * 0.22 + H * 0.48 * t;
+
+  ctx.save(); ctx.globalAlpha = alpha;
+  ctx.fillStyle = 'rgba(10,10,28,0.92)';
+  rr2(ctx, W/2 - 150, msgY - 22, 300, 44, 10); ctx.fill();
+  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 1.5;
+  rr2(ctx, W/2 - 150, msgY - 22, 300, 44, 10); ctx.stroke();
+  ctx.fillStyle = '#34d399'; ctx.font = 'bold 13px Segoe UI, system-ui';
+  ctx.textAlign = 'center'; ctx.fillText(FAST_ANSWERS[fastIdx], W/2, msgY + 6);
+  ctx.restore();
+
+  // Speed badge
+  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 10px Segoe UI, system-ui';
+  ctx.textAlign = 'right'; ctx.fillText('⚡ PARALLAX MODE', W - 10, H * 0.118);
+}
+
+// ── Title screen ─────────────────────────────────────────────────
+function drawTitle() {
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0a0818'); bg.addColorStop(1, '#0d1a2d');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  // Background road (dim)
+  drawScene(false);
+  ctx.fillStyle = 'rgba(6,6,18,0.78)'; ctx.fillRect(0, 0, W, H);
+
+  const cx = W/2, cy = H * 0.36;
+
+  // Purple glow center
+  const gc = ctx.createRadialGradient(cx, cy, 0, cx, cy, 180);
+  gc.addColorStop(0, 'rgba(124,58,237,0.22)'); gc.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = gc; ctx.fillRect(0, 0, W, H);
+
+  // Card
+  ctx.fillStyle = 'rgba(20,12,44,0.95)';
+  rr2(ctx, cx - 160, cy - 130, 320, 270, 20); ctx.fill();
+  ctx.strokeStyle = 'rgba(124,58,237,0.4)'; ctx.lineWidth = 1.5;
+  rr2(ctx, cx - 160, cy - 130, 320, 270, 20); ctx.stroke();
+
+  // Runner icon
+  ctx.font = '44px serif'; ctx.textAlign = 'center';
+  ctx.fillText('🏃', cx, cy - 70);
+
+  // Brand label
+  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 11px Segoe UI, system-ui';
+  ctx.fillText('PARALLAX PRESENTS', cx, cy - 24);
+
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 28px Segoe UI, system-ui';
+  ctx.fillText('SDLC RUNNER', cx, cy + 10);
+
+  ctx.fillStyle = '#94a3b8'; ctx.font = '12px Segoe UI, system-ui';
+  ctx.fillText('Can you ship without tribal knowledge?', cx, cy + 36);
+
+  ctx.fillStyle = '#475569'; ctx.font = '10px Segoe UI, system-ui';
+  ctx.fillText('← tap left   or   tap right →', cx, cy + 56);
+
+  // Start button
+  const bY = cy + 100;
+  const pulse = (Math.sin(frameT * 0.06) + 1) * 0.5;
+  const bGrd = ctx.createLinearGradient(cx - 95, bY, cx + 95, bY);
+  bGrd.addColorStop(0, '#7c3aed'); bGrd.addColorStop(1, '#4f46e5');
+  ctx.fillStyle = bGrd;
+  rr2(ctx, cx - 95, bY - 25, 190, 50, 25); ctx.fill();
+  ctx.fillStyle = `rgba(255,255,255,${0.08 + pulse*0.06})`;
+  rr2(ctx, cx - 95, bY - 25, 190, 25, 25); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 16px Segoe UI, system-ui';
+  ctx.textAlign = 'center'; ctx.fillText('TAP TO START  ▶', cx, bY + 6);
+
+  // Pulse ring
+  ctx.strokeStyle = `rgba(167,139,250,${0.3 + pulse*0.35})`;
+  ctx.lineWidth = 2;
+  rr2(ctx, cx - 95 - pulse*7, bY - 25 - pulse*7, 190 + pulse*14, 50 + pulse*14, 25 + pulse*7);
+  ctx.stroke();
+}
+
+// ── End screen ───────────────────────────────────────────────────
+function drawEnd() {
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#14033a'); bg.addColorStop(1, '#030d2a');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  // Confetti
+  for (const c of confetti) {
+    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.rot);
+    ctx.fillStyle = c.color; ctx.fillRect(-c.w/2, -c.h/2, c.w, c.h);
+    ctx.restore();
+  }
+
+  const cx = W/2;
+
+  // Trophy
+  ctx.font = '56px serif'; ctx.textAlign = 'center';
+  ctx.fillText('🏆', cx, H*0.16);
+
+  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 12px Segoe UI, system-ui';
+  ctx.fillText('PR SHIPPED IN RECORD TIME!', cx, H*0.26);
+  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 24px Segoe UI, system-ui';
+  ctx.fillText('You saved 4 days', cx, H*0.33);
+
+  // Stats card
+  ctx.fillStyle = 'rgba(20,12,44,0.92)';
+  rr2(ctx, cx - 148, H*0.38, 296, 186, 16); ctx.fill();
+  ctx.strokeStyle = 'rgba(124,58,237,0.45)'; ctx.lineWidth = 1.5;
+  rr2(ctx, cx - 148, H*0.38, 296, 186, 16); ctx.stroke();
+
+  const stats = [
+    ['⏱️  Time saved', 'Hours → Minutes'],
+    ['📖  Tribal knowledge', 'Eliminated'],
+    ['🚀  PR velocity', '+340% faster'],
+    ['🤝  Expert found', 'Instantly'],
+  ];
+  for (let i = 0; i < stats.length; i++) {
+    const sy = H*0.38 + 34 + i * 40;
+    ctx.fillStyle = '#94a3b8'; ctx.font = '12px Segoe UI, system-ui';
+    ctx.textAlign = 'left'; ctx.fillText(stats[i][0], cx - 130, sy);
+    ctx.fillStyle = '#34d399'; ctx.font = 'bold 12px Segoe UI, system-ui';
+    ctx.textAlign = 'right'; ctx.fillText(stats[i][1], cx + 130, sy);
+    if (i < stats.length - 1) {
+      ctx.strokeStyle = '#ffffff0e'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(cx - 128, sy + 12); ctx.lineTo(cx + 128, sy + 12); ctx.stroke();
+    }
+  }
+
+  // Parallax brand
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#64748b'; ctx.font = '11px Segoe UI, system-ui';
+  ctx.fillText('Powered by', cx, H*0.76);
+  const pGrd = ctx.createLinearGradient(cx - 65, 0, cx + 65, 0);
+  pGrd.addColorStop(0, '#a78bfa'); pGrd.addColorStop(1, '#818cf8');
+  ctx.fillStyle = pGrd; ctx.font = 'bold 26px Segoe UI, system-ui';
+  ctx.fillText('Parallax', cx, H*0.83);
+  ctx.fillStyle = '#475569'; ctx.font = '11px Segoe UI, system-ui';
+  ctx.fillText('The Glance Internal Developer Platform', cx, H*0.88);
+
+  // Replay
+  const ry = H*0.94;
+  ctx.fillStyle = '#100a2a';
+  rr2(ctx, cx - 75, ry - 19, 150, 38, 19); ctx.fill();
+  ctx.strokeStyle = '#7c3aed88'; ctx.lineWidth = 1.5;
+  rr2(ctx, cx - 75, ry - 19, 150, 38, 19); ctx.stroke();
+  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 13px Segoe UI, system-ui';
+  ctx.fillText('▶  Play Again', cx, ry + 5);
+}
+
+// ── Main draw ─────────────────────────────────────────────────────
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  if (state === 'title') { drawTitle(); return; }
+  if (state === 'end')   { drawEnd();  return; }
+
+  const fast = (state === 'fast');
+
+  // Background
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#0a0818'); bg.addColorStop(1, '#0d1a2d');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  drawScene(fast);
+
+  // Runner
+  const runCX = W / 2;
+  const runCY = H * 0.73;
+  const wobX  = wobbleTimer > 0 ? Math.sin(wobbleTimer * 0.55) * 10 : 0;
+  drawRunner(runCX, runCY, fast, hurtLvl, wobX);
+
+  // Transform flash / animation
+  if (state === 'transform') {
+    const tf = transformT / 88;
+    if (transformT < 18) {
+      ctx.fillStyle = `rgba(255,255,255,${0.85 * (1 - transformT/18)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    drawRunner(runCX, runCY, tf > 0.45, 0, 0);
+    // Particle ring
+    for (let i = 0; i < 18; i++) {
+      const a = (i/18) * Math.PI*2 + transformT * 0.09;
+      const r = 22 + tf * 75;
+      const px = runCX + Math.cos(a) * r;
+      const py = runCY - 20 + Math.sin(a) * r * 0.4;
+      ctx.fillStyle = `rgba(167,139,250,${(1-tf)*0.8})`;
+      ctx.beginPath(); ctx.arc(px, py, 3 + tf*5, 0, Math.PI*2); ctx.fill();
+    }
+    if (tf > 0.55) {
+      ctx.fillStyle = `rgba(124,58,237,${(tf-0.55)*2.2 * 0.55})`;
+      ctx.fillRect(0, 0, W, H);
+    }
+    return;
+  }
+
+  // Wrong-answer flash sides
+  if (wobbleTimer > 22) {
+    const alpha = (wobbleTimer - 22) / 14 * 0.38;
+    ctx.fillStyle = `rgba(220, 38, 38, ${alpha})`;
+    if (wobbleDir === 0) ctx.fillRect(0, 0, W/2, H);
+    else ctx.fillRect(W/2, 0, W/2, H);
+  }
+
+  if (state === 'obstacle') drawObstacleUI();
+  if (state === 'parallax') drawParallaxScreen();
+  if (state === 'fast')     drawFastAnswerOverlay();
+}
+
+// ── Game loop ─────────────────────────────────────────────────────
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
