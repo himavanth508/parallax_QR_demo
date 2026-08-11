@@ -169,6 +169,24 @@
   .desperationCard p.emph { color:#a78bfa; font-weight:700; font-size:11.5px; margin-top:2px; }
   .parallaxBtn { position:absolute; top:54%; left:50%; transform:translate(-50%,-50%); white-space:nowrap; }
 
+  /* ---------- Inner-thought side caption ---------- */
+  .thought {
+    position:absolute; left:8px; top:46%; max-width:118px;
+    background:rgba(10,10,28,0.88); border-radius:14px 14px 14px 4px;
+    padding:9px 12px; font-size:11px; font-weight:600; line-height:1.35;
+    font-style:italic; color:#e2e8f0; z-index:4;
+    opacity:0; transform:translateY(6px) scale(0.92);
+    transition: opacity 0.25s ease, transform 0.25s ease, border-color 0.3s, color 0.3s;
+    border:1.5px solid rgba(124,58,237,0.5);
+  }
+  .thought::before {
+    content:'💭'; position:absolute; left:10px; bottom:-16px; font-size:13px;
+  }
+  .thought.show { opacity:1; transform:translateY(0) scale(1); }
+  .thought.stressed { border-color:#f97316; color:#fed7aa; }
+  .thought.hopeful   { border-color:#a78bfa; color:#e9d5ff; }
+  .thought.confident { border-color:#34d399; color:#bbf7d0; }
+
   /* ---------- Fast screen ---------- */
   #screenFast { }
   .speedBadge {
@@ -220,6 +238,7 @@
     <div id="flashRedR" class="flashHalf right"></div>
     <div id="flashWhite" class="flashFull"></div>
     <div id="flashPurple" class="flashFull"></div>
+    <div class="thought" id="thoughtBubble"></div>
 
     <section id="screenTitle" class="screen">
       <div class="card titleCard">
@@ -311,6 +330,7 @@ const flashRedL  = document.getElementById('flashRedL');
 const flashRedR  = document.getElementById('flashRedR');
 const flashWhite = document.getElementById('flashWhite');
 const flashPurple= document.getElementById('flashPurple');
+const thoughtBubble = document.getElementById('thoughtBubble');
 
 const qIcon  = document.getElementById('qIcon');
 const qText  = document.getElementById('qText');
@@ -335,6 +355,7 @@ const OBSTACLES = [
   {
     q: "Which repo should I work on?",
     icon: "🗂️",
+    thought: "Okay... where do I even start?",
     opts: [
       { t: "Search Confluence", f: "📄 Last updated 2021..." },
       { t: "Ask in #engineering", f: "💬 Crickets... no reply" }
@@ -343,12 +364,26 @@ const OBSTACLES = [
   {
     q: "Who's the expert for this module?",
     icon: "👤",
+    thought: "Great, now I'm stuck too.",
     opts: [
       { t: "Check git blame", f: "🤔 That dev left the team" },
       { t: "Ask your buddy", f: "🏖️  They're on leave!" }
     ]
+  },
+  {
+    q: "How do I even test this locally?",
+    icon: "🧪",
+    thought: "I'm never shipping this...",
+    opts: [
+      { t: "Read the README", f: "📝 3 years out of date" },
+      { t: "Ping the on-call", f: "😶 Seen 2h ago..." }
+    ]
   }
 ];
+
+const THOUGHT_PARALLAX  = "There has to be a better way...";
+const THOUGHT_FAST      = "Wait... this is actually working!";
+const THOUGHT_END       = "That was way easier than I thought.";
 
 const FAST_ANSWERS = [
   "✅  Repo: glance-tv — Spaces EU",
@@ -424,7 +459,11 @@ function tryOption(idx) {
 
 function advanceObstacle() {
   obsIdx++;
-  if (obsIdx >= OBSTACLES.length) { state = 'parallax'; showScreen('parallax'); return; }
+  if (obsIdx >= OBSTACLES.length) {
+    state = 'parallax'; showScreen('parallax');
+    showThought(THOUGHT_PARALLAX, 'stressed');
+    return;
+  }
   optTried = [false, false]; optFails = ['', ''];
   curSpeed = baseSpeed;
   state = 'obstacle';
@@ -436,6 +475,7 @@ function useParallax() {
   state = 'transform';
   transformT = 0;
   showScreen(null);
+  hideThought();
 }
 
 // ── Obstacle UI rendering ──────────────────────────────────────────
@@ -457,6 +497,7 @@ function renderObstacleCard() {
     optBtns[i].classList.remove('tried', 'disabled');
   }
   failBanner.classList.remove('show');
+  showThought(obs.thought, 'stressed');
 }
 
 function updateOptionUI() {
@@ -467,6 +508,21 @@ function updateOptionUI() {
   }
 }
 
+// ── Inner-thought side caption: escalates stressed -> hopeful -> confident ──
+let thoughtTimer = null;
+function showThought(text, mood) {
+  clearTimeout(thoughtTimer);
+  thoughtBubble.textContent = text;
+  thoughtBubble.className = `thought ${mood}`;
+  void thoughtBubble.offsetWidth;
+  thoughtBubble.classList.add('show');
+  thoughtTimer = setTimeout(() => thoughtBubble.classList.remove('show'), 2600);
+}
+function hideThought() {
+  clearTimeout(thoughtTimer);
+  thoughtBubble.classList.remove('show');
+}
+
 optBtns[0].addEventListener('click', () => tryOption(0));
 optBtns[1].addEventListener('click', () => tryOption(1));
 btnStart.addEventListener('click', startGame);
@@ -475,6 +531,7 @@ btnReplay.addEventListener('click', () => {
   resetAll();
   state = 'title';
   showScreen('title');
+  hideThought();
 });
 
 window.addEventListener('keydown', e => {
@@ -503,9 +560,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
-const FOG_NORMAL = 0x140a30, FOG_FAST = 0x2a0a4e;
-scene.fog = new THREE.Fog(FOG_NORMAL, 14, 62);
-scene.background = new THREE.Color(0x0a0620);
+const FOG_NORMAL = 0x8ec9ff, FOG_FAST = 0x6db8ff;
+scene.fog = new THREE.Fog(FOG_NORMAL, 20, 90);
+scene.background = new THREE.Color(0x4fa8ff);
 
 const camera = new THREE.PerspectiveCamera(52, 400/710, 0.1, 200);
 camera.position.set(0, 2.75, 5.6);
@@ -517,9 +574,9 @@ const bloomPass = new UnrealBloomPass(new THREE.Vector2(400, 710), 0.55, 0.55, 0
 composer.addPass(bloomPass);
 
 // ── Lights ──────────────────────────────────────────────────────────
-const hemi = new THREE.HemisphereLight(0xa78bff, 0x140a30, 0.75);
+const hemi = new THREE.HemisphereLight(0xbfe3ff, 0x2a4a6b, 0.9);
 scene.add(hemi);
-const moon = new THREE.DirectionalLight(0xdbe4ff, 1.05);
+const moon = new THREE.DirectionalLight(0xfff8e0, 1.3);
 moon.position.set(-6, 12, 4);
 scene.add(moon);
 const rim = new THREE.PointLight(0x9d5cff, 1.9, 30, 2);
@@ -933,8 +990,8 @@ function buildRunner() {
     strap.rotation.x = -0.28;
     normalRig.add(strap);
   }
-  const patch = makeTextSprite('G', { w:64, h:64, font:'bold 34px Segoe UI, system-ui', fg:'#c4b5fd', bg:'rgba(0,0,0,0)', border:'rgba(0,0,0,0)' });
-  patch.scale.set(0.115, 0.115, 1); patch.position.set(0, 1.150, 0.29);
+  const patch = makeTextSprite('Glance', { w:160, h:56, font:'bold 30px Segoe UI, system-ui', fg:'#c4b5fd', bg:'rgba(0,0,0,0)', border:'rgba(0,0,0,0)' });
+  patch.scale.set(0.245, 0.086, 1); patch.position.set(0, 1.150, 0.29);
   normalRig.add(patch);
 
   root.add(normalRig);
@@ -973,8 +1030,8 @@ function animateFigure(fig, lp, fast) {
   fig.shoulderL.rotation.z = -0.1;
   fig.shoulderR.rotation.z = 0.1;
   const elbowBase = fast ? 1.35 : 1.0;
-  fig.elbowL.rotation.x = -(elbowBase + Math.max(0, -armA) * 0.45);
-  fig.elbowR.rotation.x = -(elbowBase + Math.max(0, armA) * 0.45);
+  fig.elbowL.rotation.x = elbowBase + Math.max(0, -armA) * 0.45;
+  fig.elbowR.rotation.x = elbowBase + Math.max(0, armA) * 0.45;
 
   // Vertical bob + forward lean, with the head counter-rotating to stay level
   fig.group.position.y = Math.abs(Math.sin(lp * 2)) * (fast ? 0.042 : 0.022);
@@ -1074,6 +1131,7 @@ function update() {
       state = 'fast'; curSpeed = fastSpeed; fastIdx = 0; fastTimer = 0;
       showScreen('fast');
       triggerToast();
+      showThought(THOUGHT_FAST, 'hopeful');
     }
   }
 
@@ -1083,7 +1141,10 @@ function update() {
     if (trailSpawnTimer <= 0) { spawnTrail(); trailSpawnTimer = 4; }
     if (fastTimer > 65) {
       fastTimer = 0; fastIdx++;
-      if (fastIdx >= FAST_ANSWERS.length) { state = 'end'; showScreen('end'); renderStats(); spawnConfetti(); }
+      if (fastIdx >= FAST_ANSWERS.length) {
+        state = 'end'; showScreen('end'); renderStats(); spawnConfetti();
+        showThought(THOUGHT_END, 'confident');
+      }
       else triggerToast();
     }
   }
