@@ -1,40 +1,336 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>SDLC Runner — Powered by Parallax</title>
-  <style>
-    *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
-    html, body {
-      width:100%; height:100%;
-      background:#060612;
-      display:flex; align-items:center; justify-content:center;
-      overflow:hidden;
-    }
-    canvas { display:block; touch-action:none; cursor:pointer; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>SDLC Runner — Powered by Parallax</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+  html, body {
+    width:100%; height:100%;
+    background:#02020a;
+    display:flex; align-items:center; justify-content:center;
+    overflow:hidden;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  #stage {
+    position:relative;
+    width:400px; height:710px;
+    box-shadow: 0 0 80px rgba(124,58,237,0.25), 0 0 0 1px rgba(124,58,237,0.3);
+    border-radius: 18px;
+    overflow:hidden;
+  }
+  #webgl { position:absolute; inset:0; display:block; width:100%; height:100%; }
+
+  #ui { position:absolute; inset:0; pointer-events:none; }
+  #ui button { pointer-events:auto; }
+
+  .flashFull, .flashHalf {
+    position:absolute; top:0; bottom:0; opacity:0; transition:none;
+    pointer-events:none; z-index:5;
+  }
+  .flashFull { left:0; right:0; }
+  .flashHalf.left  { left:0; width:50%; background:#dc2626; }
+  .flashHalf.right { right:0; width:50%; background:#dc2626; }
+  #flashWhite  { background:#ffffff; }
+  #flashPurple { background:#7c3aed; }
+
+  .screen {
+    position:absolute; inset:0;
+    display:none;
+    flex-direction:column;
+    align-items:center;
+    z-index:2;
+  }
+  .screen.active { display:flex; }
+
+  .card {
+    background:rgba(14,10,32,0.72);
+    backdrop-filter: blur(14px) saturate(140%);
+    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    border:1.5px solid rgba(124,58,237,0.4);
+    border-radius:18px;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.05);
+  }
+
+  /* ---------- Title ---------- */
+  #screenTitle { justify-content:center; }
+  .titleCard {
+    width:320px; padding:34px 26px 30px;
+    display:flex; flex-direction:column; align-items:center; gap:6px;
+    animation: cardIn 0.5s ease-out;
+  }
+  .bigIcon { font-size:44px; filter:drop-shadow(0 0 14px rgba(167,139,250,0.6)); }
+  .bigIcon.small { font-size:36px; }
+  .brandTag { color:#a78bfa; font-weight:700; font-size:11px; letter-spacing:1.5px; margin-top:6px; }
+  #screenTitle h1, .endTitle {
+    color:#fff; font-weight:800; font-size:28px; letter-spacing:0.5px;
+    text-shadow: 0 0 20px rgba(167,139,250,0.5);
+  }
+  .subtitle { color:#94a3b8; font-size:12.5px; margin-top:4px; text-align:center; }
+  .hint { color:#475569; font-size:10.5px; margin-top:2px; }
+
+  .glowBtn {
+    position:relative;
+    border:none; cursor:pointer;
+    font-family:inherit; font-weight:800; color:#fff;
+    background:linear-gradient(90deg,#7c3aed,#4f46e5);
+    border-radius:26px;
+    box-shadow: 0 0 0 0 rgba(167,139,250,0.5), 0 6px 18px rgba(76,29,149,0.5);
+    animation: pulseGlow 1.8s ease-in-out infinite;
+    transition: transform 0.12s ease;
+  }
+  .glowBtn:active { transform:scale(0.96); }
+  .glowBtn.primary { margin-top:22px; padding:15px 34px; font-size:16px; border-radius:28px; }
+  .glowBtn.parallaxBtn { padding:17px 30px; font-size:17px; border-radius:30px; }
+  .glowBtn.replayBtn {
+    background:#100a2a; color:#a78bfa; border:1.5px solid rgba(124,58,237,0.55);
+    padding:11px 26px; font-size:13px; box-shadow:none; animation:none;
+  }
+
+  @keyframes pulseGlow {
+    0%,100% { box-shadow: 0 0 0 0 rgba(167,139,250,0.45), 0 6px 18px rgba(76,29,149,0.5); }
+    50%     { box-shadow: 0 0 0 10px rgba(167,139,250,0.12), 0 6px 26px rgba(124,58,237,0.65); }
+  }
+  @keyframes cardIn {
+    from { opacity:0; transform:translateY(14px) scale(0.97); }
+    to   { opacity:1; transform:translateY(0) scale(1); }
+  }
+
+  /* ---------- Obstacle screen ---------- */
+  #screenObstacle { }
+  .questionCard {
+    position:absolute; top:8px; left:10px; right:10px;
+    padding:12px 14px 14px;
+    display:flex; flex-direction:column; align-items:center;
+    animation: cardIn 0.35s ease-out;
+  }
+  .qIcon { font-size:24px; margin-bottom:4px; filter:drop-shadow(0 0 8px rgba(167,139,250,0.5)); }
+  .questionCard h2 { color:#e2e8f0; font-size:15px; font-weight:700; text-align:center; }
+  .qMeta { color:#64748b; font-size:11px; margin-top:5px; }
+  .dots { display:flex; gap:8px; margin-top:8px; }
+  .dots span { width:8px; height:8px; border-radius:50%; background:#334155; transition: background 0.25s; }
+  .dots span.done { background:#34d399; }
+  .dots span.cur  { background:#7c3aed; }
+
+  .failBanner {
+    position:absolute; top:47%; left:50%; transform:translate(-50%,-50%);
+    background:rgba(10,10,28,0.92); border:1.5px solid #f97316; border-radius:10px;
+    color:#f97316; font-weight:700; font-size:13px; padding:11px 20px;
+    opacity:0; transition: opacity 0.25s ease; z-index:3; white-space:nowrap;
+  }
+  .failBanner.show { opacity:1; }
+
+  .options {
+    position:absolute; left:9px; right:9px; bottom:2.5%; height:14%;
+    display:flex; gap:9px;
+  }
+  .optBtn {
+    flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:4px; padding:8px 8px;
+    background:rgba(20,20,50,0.88); border:1.2px solid rgba(124,58,237,0.55);
+    border-radius:12px; color:#e2e8f0; cursor:pointer; text-align:center;
+    transition: background 0.2s, border-color 0.2s, transform 0.15s;
+    font-family:inherit;
+  }
+  .optBtn:active { transform:scale(0.97); }
+  .optBtn .optHint { color:#94a3b8; font-size:9.5px; font-weight:600; letter-spacing:0.5px; }
+  .optBtn .optLabel { font-size:12px; font-weight:700; line-height:1.25; }
+  .optBtn .optFail { display:none; color:#ef4444; font-size:10.5px; font-weight:600; line-height:1.25; }
+  .optBtn.tried {
+    background:rgba(90,20,20,0.85); border-color:#ef4444;
+  }
+  .optBtn.tried .optHint { display:none; }
+  .optBtn.tried .optLabel {
+    color:#6b7280; font-size:10.5px; font-weight:400; text-decoration:line-through;
+  }
+  .optBtn.tried .optFail { display:block; }
+  .optBtn.tried .optFail::before { content:'✗  '; color:#fca5a5; font-weight:800; }
+  .optBtn.disabled { pointer-events:none; opacity:0.55; }
+  .optBtn.disabled:not(.tried) { filter:grayscale(0.4); }
+
+  /* ---------- Parallax screen ---------- */
+  #screenParallax { justify-content:flex-start; align-items:center; }
+  .desperationCard {
+    position:absolute; top:8px; left:10px; right:10px; padding:12px 16px 14px;
+    display:flex; flex-direction:column; align-items:center; gap:3px;
+    animation: cardIn 0.35s ease-out;
+  }
+  .desperationCard h2 { color:#e2e8f0; font-size:15px; font-weight:700; margin-top:2px; }
+  .desperationCard p { color:#94a3b8; font-size:12px; }
+  .desperationCard p.emph { color:#a78bfa; font-weight:700; font-size:11.5px; margin-top:2px; }
+  .parallaxBtn { position:absolute; top:54%; left:50%; transform:translate(-50%,-50%); white-space:nowrap; }
+
+  /* ---------- Fast screen ---------- */
+  #screenFast { }
+  .speedBadge {
+    position:absolute; top:11.5%; right:10px; color:#a78bfa; font-weight:700; font-size:10px;
+    letter-spacing:0.5px; text-shadow:0 0 10px rgba(167,139,250,0.7);
+  }
+  .toast {
+    position:absolute; left:50%; top:22%; transform:translate(-50%,0);
+    background:rgba(10,10,28,0.92); border:1.5px solid #34d399; border-radius:10px;
+    color:#34d399; font-weight:700; font-size:13px; padding:12px 22px;
+    white-space:nowrap; opacity:0;
+  }
+  .toast.show { animation: toastMove 1.083s ease-in-out; }
+  @keyframes toastMove {
+    0%   { opacity:0; transform:translate(-50%,0px); }
+    15%  { opacity:1; }
+    75%  { opacity:1; }
+    100% { opacity:0; transform:translate(-50%,300px); }
+  }
+
+  /* ---------- End screen ---------- */
+  #screenEnd { justify-content:flex-start; align-items:center; padding-top:5%; gap:2px; }
+  .trophy { font-size:52px; filter:drop-shadow(0 0 18px rgba(255,215,0,0.5)); animation: cardIn 0.5s ease-out; }
+  .endTag { color:#a78bfa; font-weight:700; font-size:12px; margin-top:4px; }
+  .endTitle { margin-top:4px; margin-bottom:14px; }
+  .statsCard {
+    width:296px; padding:16px 18px; display:flex; flex-direction:column;
+    animation: cardIn 0.5s ease-out 0.1s backwards;
+  }
+  .statRow { display:flex; justify-content:space-between; align-items:center; padding:10px 0; font-size:12px; }
+  .statRow + .statRow { border-top:1px solid rgba(255,255,255,0.06); }
+  .statRow .lbl { color:#94a3b8; }
+  .statRow .val { color:#34d399; font-weight:700; }
+  .brandFooter { text-align:center; margin-top:16px; }
+  .poweredBy { color:#64748b; font-size:11px; }
+  .parallaxWord {
+    font-weight:800; font-size:25px; margin-top:2px;
+    background:linear-gradient(90deg,#a78bfa,#818cf8); -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+  .idpTag { color:#475569; font-size:10.5px; margin-top:2px; }
+  .replayBtn { margin-top:16px; }
+</style>
 </head>
 <body>
-<canvas id="c"></canvas>
-<script>
-const canvas = document.getElementById('c');
-const ctx = canvas.getContext('2d');
+<div id="stage">
+  <canvas id="webgl"></canvas>
+  <div id="ui">
+    <div id="flashRedL" class="flashHalf left"></div>
+    <div id="flashRedR" class="flashHalf right"></div>
+    <div id="flashWhite" class="flashFull"></div>
+    <div id="flashPurple" class="flashFull"></div>
 
-// ── Canvas sizing (portrait) ────────────────────────────────────
-let W = 400, H = 710;
-function resize() {
-  const mw = Math.min(window.innerWidth, 420);
-  const mh = window.innerHeight;
-  if (mw / mh > 400/710) { H = mh; W = Math.round(H * 400/710); }
-  else { W = mw; H = Math.round(W * 710/400); }
-  canvas.width = W; canvas.height = H;
-  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    <section id="screenTitle" class="screen">
+      <div class="card titleCard">
+        <div class="bigIcon">🏃</div>
+        <div class="brandTag">PARALLAX PRESENTS</div>
+        <h1>SDLC RUNNER</h1>
+        <p class="subtitle">Can you ship without tribal knowledge?</p>
+        <p class="hint">← tap left &nbsp;or&nbsp; tap right →</p>
+        <button id="btnStart" class="glowBtn primary">TAP TO START ▶</button>
+      </div>
+    </section>
+
+    <section id="screenObstacle" class="screen">
+      <div class="card questionCard">
+        <div class="qIcon" id="qIcon"></div>
+        <h2 id="qText"></h2>
+        <div class="qMeta" id="qMeta"></div>
+        <div class="dots" id="qDots"></div>
+      </div>
+      <div class="failBanner" id="failBanner">😤 That didn't work... next!</div>
+      <div class="options">
+        <button class="optBtn" id="optBtn0" type="button">
+          <span class="optHint">◀ TAP LEFT</span>
+          <span class="optLabel" id="optLabel0"></span>
+          <span class="optFail" id="optFail0"></span>
+        </button>
+        <button class="optBtn" id="optBtn1" type="button">
+          <span class="optHint">TAP RIGHT ▶</span>
+          <span class="optLabel" id="optLabel1"></span>
+          <span class="optFail" id="optFail1"></span>
+        </button>
+      </div>
+    </section>
+
+    <section id="screenParallax" class="screen">
+      <div class="card desperationCard">
+        <div class="bigIcon small">😩</div>
+        <h2>Nothing is working!</h2>
+        <p>You tried everything...</p>
+        <p class="emph">There has to be a better way.</p>
+      </div>
+      <button id="btnParallax" class="glowBtn parallaxBtn" type="button">⚡ USE PARALLAX</button>
+    </section>
+
+    <section id="screenFast" class="screen">
+      <div class="speedBadge">⚡ PARALLAX MODE</div>
+      <div class="toast" id="fastToast"></div>
+    </section>
+
+    <section id="screenEnd" class="screen">
+      <div class="trophy">🏆</div>
+      <div class="endTag">PR SHIPPED IN RECORD TIME!</div>
+      <h1 class="endTitle">You saved 4 days</h1>
+      <div class="card statsCard" id="statsCard"></div>
+      <div class="brandFooter">
+        <div class="poweredBy">Powered by</div>
+        <div class="parallaxWord">Parallax</div>
+        <div class="idpTag">The Glance Internal Developer Platform</div>
+      </div>
+      <button id="btnReplay" class="glowBtn replayBtn" type="button">▶ Play Again</button>
+    </section>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+// ══════════════════════════════════════════════════════════════════
+// DOM refs
+// ══════════════════════════════════════════════════════════════════
+const stage  = document.getElementById('stage');
+const canvas = document.getElementById('webgl');
+
+const screens = {
+  title:     document.getElementById('screenTitle'),
+  obstacle:  document.getElementById('screenObstacle'),
+  parallax:  document.getElementById('screenParallax'),
+  fast:      document.getElementById('screenFast'),
+  end:       document.getElementById('screenEnd'),
+};
+function showScreen(name) {
+  for (const k in screens) screens[k].classList.toggle('active', k === name);
 }
-resize();
-window.addEventListener('resize', resize);
 
-// ── Game data ───────────────────────────────────────────────────
+const flashRedL  = document.getElementById('flashRedL');
+const flashRedR  = document.getElementById('flashRedR');
+const flashWhite = document.getElementById('flashWhite');
+const flashPurple= document.getElementById('flashPurple');
+
+const qIcon  = document.getElementById('qIcon');
+const qText  = document.getElementById('qText');
+const qMeta  = document.getElementById('qMeta');
+const qDots  = document.getElementById('qDots');
+const failBanner = document.getElementById('failBanner');
+const optBtns   = [document.getElementById('optBtn0'), document.getElementById('optBtn1')];
+const optLabels = [document.getElementById('optLabel0'), document.getElementById('optLabel1')];
+const optFailEls= [document.getElementById('optFail0'), document.getElementById('optFail1')];
+
+const fastToast = document.getElementById('fastToast');
+const statsCard = document.getElementById('statsCard');
+
+const btnStart    = document.getElementById('btnStart');
+const btnParallax = document.getElementById('btnParallax');
+const btnReplay   = document.getElementById('btnReplay');
+
+// ══════════════════════════════════════════════════════════════════
+// Game data
+// ══════════════════════════════════════════════════════════════════
 const OBSTACLES = [
   {
     q: "Which repo should I work on?",
@@ -61,111 +357,58 @@ const FAST_ANSWERS = [
   "✅  PR #4821 merged in 47 minutes 🚀",
 ];
 
-// ── Road constants ──────────────────────────────────────────────
-function rl() { return Math.round(W * 0.23); }   // road left edge
-function rr() { return Math.round(W * 0.77); }   // road right edge
-function rw() { return rr() - rl(); }            // road width
+const STATS = [
+  ['⏱️  Time saved', 'Hours → Minutes'],
+  ['📖  Tribal knowledge', 'Eliminated'],
+  ['🚀  PR velocity', '+340% faster'],
+  ['🤝  Expert found', 'Instantly'],
+];
 
-// ── Dashes & decorations ────────────────────────────────────────
-const NUM_DASHES = 14;
-const NUM_DECOS  = 8;
-let dashes = [], decos = [];
-
-function initScene() {
-  dashes = [];
-  for (let i = 0; i < NUM_DASHES; i++)
-    dashes.push({ y: (i / NUM_DASHES) * H });
-
-  decos = [];
-  for (let i = 0; i < NUM_DECOS; i++) {
-    const side = i % 2;
-    const halfBand = rl() * 0.5;
-    const xOff = 10 + (i * 13) % (rl() - 24);
-    decos.push({
-      y : (i / NUM_DECOS) * H - 30,
-      side,
-      xOff,
-      type: i % 3,           // 0=tree, 1=bush, 2=lamp
-      size: 15 + (i * 7) % 12,
-      hue : (i * 23) % 60
-    });
-  }
-}
-initScene();
-
-// ── State ───────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+// Game state (frame-based timers — logic ported verbatim)
+// ══════════════════════════════════════════════════════════════════
 let state = 'title';  // title | obstacle | parallax | transform | fast | end
 let obsIdx   = 0;
 let optTried = [false, false];
-let optFails = ['', ''];      // failure text per option
+let optFails = ['', ''];
 let hurtLvl  = 0;
 let wobbleTimer = 0;
 let wobbleDir   = 0;
 let nextObsTimer = 0;
 let frameT   = 0;
-let scrollY  = 0;
-let baseSpeed   = 2.2;
-let fastSpeed   = 7.5;
-let curSpeed    = baseSpeed;
+let baseSpeed = 2.2;
+let fastSpeed = 7.5;
+let curSpeed  = baseSpeed;
 
-// Transform
 let transformT = 0;
-
-// Fast phase
 let fastIdx   = 0;
 let fastTimer = 0;
 
-// Confetti
-let confetti = [];
-
-// ── Input ───────────────────────────────────────────────────────
-function handleTap(x, y) {
-  const left = x < W / 2;
-  if (state === 'title')    { startGame(); return; }
-  if (state === 'obstacle') { if (wobbleTimer > 0 || nextObsTimer > 0) return; tryOption(left ? 0 : 1); return; }
-  if (state === 'parallax') {
-    const bx = W/2, by = H * 0.54, bw = W * 0.55, bh = 52;
-    if (Math.abs(x - bx) < bw/2 && Math.abs(y - by) < bh/2) useParallax();
-    return;
-  }
-  if (state === 'end') { state = 'title'; resetAll(); }
-}
-
-canvas.addEventListener('click', e => {
-  const r = canvas.getBoundingClientRect();
-  handleTap(e.clientX - r.left, e.clientY - r.top);
-});
-canvas.addEventListener('touchstart', e => {
-  e.preventDefault();
-  const r = canvas.getBoundingClientRect();
-  const t = e.changedTouches[0];
-  handleTap(t.clientX - r.left, t.clientY - r.top);
-}, { passive: false });
-window.addEventListener('keydown', e => {
-  if (e.key === 'ArrowLeft')  handleTap(0, H/2);
-  if (e.key === 'ArrowRight') handleTap(W, H/2);
-  if (e.key === 'Enter' || e.key === ' ') handleTap(W/2, H/2);
-});
-
-// ── Game logic ──────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+// Game logic
+// ══════════════════════════════════════════════════════════════════
 function startGame() {
   state = 'obstacle';
   obsIdx = 0;
   optTried = [false, false];
   optFails = ['', ''];
   hurtLvl = 0;
+  curSpeed = baseSpeed;
+  renderObstacleCard();
+  showScreen('obstacle');
 }
 
 function resetAll() {
   obsIdx = 0; optTried = [false, false]; optFails = ['', ''];
   hurtLvl = 0; wobbleTimer = 0; nextObsTimer = 0;
   transformT = 0; fastIdx = 0; fastTimer = 0;
-  curSpeed = baseSpeed; confetti = [];
-  scrollY = 0; initScene();
+  curSpeed = baseSpeed;
+  clearConfetti();
 }
 
 function tryOption(idx) {
-  if (optTried[0] || optTried[1]) return;  // block once any answer is chosen
+  if (state !== 'obstacle') return;
+  if (optTried[0] || optTried[1]) return;   // block once any answer is chosen
   optTried[idx] = true;
   optFails[idx] = OBSTACLES[obsIdx].opts[idx].f;
   hurtLvl++;
@@ -175,705 +418,834 @@ function tryOption(idx) {
   // Each wrong tap slows the runner
   curSpeed = Math.max(0.45, baseSpeed - hurtLvl * 0.62);
 
-  nextObsTimer = 70;  // advance immediately after first wrong answer
+  nextObsTimer = 70;  // advance immediately after the first wrong answer
+  updateOptionUI();
 }
 
 function advanceObstacle() {
   obsIdx++;
-  if (obsIdx >= OBSTACLES.length) { state = 'parallax'; return; }
+  if (obsIdx >= OBSTACLES.length) { state = 'parallax'; showScreen('parallax'); return; }
   optTried = [false, false]; optFails = ['', ''];
-  // Reset speed for the next obstacle (new problem, fresh start — until they fail again)
   curSpeed = baseSpeed;
   state = 'obstacle';
+  renderObstacleCard();
 }
 
-function useParallax() { state = 'transform'; transformT = 0; }
+function useParallax() {
+  if (state !== 'parallax') return;
+  state = 'transform';
+  transformT = 0;
+  showScreen(null);
+}
 
-function spawnConfetti() {
-  confetti = [];
-  const cols = ['#a78bfa','#7c3aed','#ffd700','#f472b6','#34d399','#60a5fa'];
-  for (let i = 0; i < 90; i++) {
-    confetti.push({
-      x: Math.random() * W, y: -20 - Math.random() * 120,
-      vx: (Math.random() - 0.5) * 4.5,
-      vy: 1.8 + Math.random() * 3.2,
-      rot: Math.random() * Math.PI * 2,
-      rotV: (Math.random() - 0.5) * 0.25,
-      color: cols[Math.floor(Math.random() * cols.length)],
-      w: 7 + Math.random() * 6, h: 3 + Math.random() * 5
-    });
+// ── Obstacle UI rendering ──────────────────────────────────────────
+function renderObstacleCard() {
+  const obs = OBSTACLES[obsIdx];
+  qIcon.textContent = obs.icon;
+  qText.textContent = obs.q;
+  qMeta.textContent = `Obstacle ${obsIdx + 1} of ${OBSTACLES.length}`;
+  qDots.innerHTML = '';
+  for (let i = 0; i < OBSTACLES.length; i++) {
+    const d = document.createElement('span');
+    if (i < obsIdx) d.className = 'done';
+    else if (i === obsIdx) d.className = 'cur';
+    qDots.appendChild(d);
+  }
+  for (let i = 0; i < 2; i++) {
+    optLabels[i].textContent = obs.opts[i].t;
+    optFailEls[i].textContent = '';
+    optBtns[i].classList.remove('tried', 'disabled');
+  }
+  failBanner.classList.remove('show');
+}
+
+function updateOptionUI() {
+  for (let i = 0; i < 2; i++) {
+    optBtns[i].classList.toggle('tried', optTried[i]);
+    optBtns[i].classList.toggle('disabled', optTried[0] || optTried[1]);
+    optFailEls[i].textContent = optFails[i];
   }
 }
 
-// ── Update ──────────────────────────────────────────────────────
+optBtns[0].addEventListener('click', () => tryOption(0));
+optBtns[1].addEventListener('click', () => tryOption(1));
+btnStart.addEventListener('click', startGame);
+btnParallax.addEventListener('click', useParallax);
+btnReplay.addEventListener('click', () => {
+  resetAll();
+  state = 'title';
+  showScreen('title');
+});
+
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft') {
+    if (state === 'title') startGame();
+    else if (state === 'obstacle') tryOption(0);
+  }
+  if (e.key === 'ArrowRight') {
+    if (state === 'title') startGame();
+    else if (state === 'obstacle') tryOption(1);
+  }
+  if (e.key === 'Enter' || e.key === ' ') {
+    if (state === 'title') startGame();
+    else if (state === 'parallax') useParallax();
+    else if (state === 'end') { resetAll(); state = 'title'; showScreen('title'); }
+  }
+});
+
+// ══════════════════════════════════════════════════════════════════
+// THREE.js world
+// ══════════════════════════════════════════════════════════════════
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+
+const scene = new THREE.Scene();
+const FOG_NORMAL = 0x140a30, FOG_FAST = 0x2a0a4e;
+scene.fog = new THREE.Fog(FOG_NORMAL, 14, 62);
+scene.background = new THREE.Color(0x0a0620);
+
+const camera = new THREE.PerspectiveCamera(52, 400/710, 0.1, 200);
+camera.position.set(0, 2.75, 5.6);
+const camLook = new THREE.Vector3(0, 0.55, -10);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(400, 710), 0.55, 0.55, 0.15);
+composer.addPass(bloomPass);
+
+// ── Lights ──────────────────────────────────────────────────────────
+const hemi = new THREE.HemisphereLight(0xa78bff, 0x140a30, 0.75);
+scene.add(hemi);
+const moon = new THREE.DirectionalLight(0xdbe4ff, 1.05);
+moon.position.set(-6, 12, 4);
+scene.add(moon);
+const rim = new THREE.PointLight(0x9d5cff, 1.9, 30, 2);
+rim.position.set(0, 4, 3);
+scene.add(rim);
+const fill = new THREE.PointLight(0xffffff, 1.1, 10, 2);
+fill.position.set(0, 3.4, 5.5);
+scene.add(fill);
+const cyanKick = new THREE.PointLight(0x22d3ee, 1.1, 16, 2);
+cyanKick.position.set(-3.5, 2.2, -4);
+scene.add(cyanKick);
+const magentaKick = new THREE.PointLight(0xff3ea5, 1.0, 16, 2);
+magentaKick.position.set(3.5, 2.2, -8);
+scene.add(magentaKick);
+
+// ── Road & terrain ────────────────────────────────────────────────
+const ROAD_W = 6, SIDE_W = 7, SPAN = 260, Z_SCALE = 0.09;
+
+// Circuit-board style emissive grid texture for the road surface
+function makeCircuitTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#12142a'; ctx.fillRect(0, 0, 512, 512);
+  ctx.strokeStyle = 'rgba(124,58,237,0.55)'; ctx.lineWidth = 2;
+  const cell = 64;
+  for (let x = 0; x <= 512; x += cell) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 512); ctx.stroke();
+  }
+  for (let y = 0; y <= 512; y += cell) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(512, y); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(34,211,238,0.7)'; ctx.lineWidth = 2.5;
+  for (let i = 0; i < 40; i++) {
+    const x0 = Math.floor(Math.random() * 8) * cell, y0 = Math.floor(Math.random() * 8) * cell;
+    const horiz = Math.random() < 0.5;
+    const len = cell * (1 + Math.floor(Math.random() * 3));
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    if (horiz) ctx.lineTo(x0 + len, y0); else ctx.lineTo(x0, y0 + len);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(34,211,238,0.9)';
+    ctx.beginPath(); ctx.arc(x0, y0, 4, 0, Math.PI*2); ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, (SPAN + 40) / 14);
+  return tex;
+}
+const circuitTex = makeCircuitTexture();
+const roadMat = new THREE.MeshStandardMaterial({
+  color: 0x1c1f3a, roughness: 0.7, metalness: 0.25,
+  emissiveMap: circuitTex, emissive: 0xffffff, emissiveIntensity: 0.45,
+});
+const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_W, SPAN + 40), roadMat);
+road.rotation.x = -Math.PI/2;
+road.position.set(0, 0, -SPAN/2 + 10);
+scene.add(road);
+
+const terrainMat = new THREE.MeshStandardMaterial({ color: 0x0d1030, roughness: 1, emissive: 0x140a30, emissiveIntensity: 0.25 });
+for (const side of [-1, 1]) {
+  const t = new THREE.Mesh(new THREE.PlaneGeometry(SIDE_W, SPAN + 40), terrainMat);
+  t.rotation.x = -Math.PI/2;
+  t.position.set(side * (ROAD_W/2 + SIDE_W/2), -0.01, -SPAN/2 + 10);
+  scene.add(t);
+}
+
+const edgeMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.85 });
+for (const side of [-1, 1]) {
+  const e = new THREE.Mesh(new THREE.PlaneGeometry(0.05, SPAN + 40), edgeMat);
+  e.rotation.x = -Math.PI/2;
+  e.position.set(side * ROAD_W/2, 0.005, -SPAN/2 + 10);
+  scene.add(e);
+}
+
+// ── Distant neon skyline (techy backdrop, recycled like the dashes/decos) ──
+const NUM_TOWERS = 34;
+const SKYLINE_SPAN = 140;
+const skylineGroup = new THREE.Group();
+scene.add(skylineGroup);
+const towers = [];
+{
+  const towerColors = [0x22d3ee, 0xc084fc, 0xff3ea5, 0x60a5fa];
+  for (let i = 0; i < NUM_TOWERS; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const w = 1.4 + (i * 37) % 26 / 10;
+    const h = 4 + (i * 53) % 160 / 10;
+    const glowColor = towerColors[i % towerColors.length];
+    const tower = new THREE.Group();
+
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x141834, roughness: 0.85, emissive: glowColor, emissiveIntensity: 0.12, fog: false });
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, w), bodyMat);
+    body.position.y = h / 2;
+    tower.add(body);
+
+    // window / edge glow strips — unaffected by fog so the skyline reads through the haze
+    const stripMat = new THREE.MeshBasicMaterial({ color: glowColor, transparent: true, opacity: 0.95, fog: false });
+    const stripCount = 3 + (i % 4);
+    for (let j = 0; j < stripCount; j++) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(w * 1.04, 0.14, w * 1.04), stripMat);
+      strip.position.y = 0.6 + (j / stripCount) * h;
+      tower.add(strip);
+    }
+
+    const dist = 8 + (i * 11) % 8;
+    const z = 4 - (i / NUM_TOWERS) * SKYLINE_SPAN;
+    tower.position.set(side * dist, 0, z);
+    skylineGroup.add(tower);
+    towers.push(tower);
+  }
+}
+
+// ── Recycled center dashes ───────────────────────────────────────
+const NUM_DASHES = 22;
+const dashMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 });
+const dashes = [];
+for (let i = 0; i < NUM_DASHES; i++) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.02, 1.4), dashMat);
+  m.position.set(0, 0.011, 4 - (i / NUM_DASHES) * SPAN);
+  scene.add(m);
+  dashes.push(m);
+}
+
+// ── Recycled roadside decorations ────────────────────────────────
+const NUM_DECOS = 26;
+const decoGroup = new THREE.Group();
+scene.add(decoGroup);
+const decos = [];
+function makeDeco(type, hue, size) {
+  const g = new THREE.Group();
+  if (type === 0) { // tree
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(size*0.09, size*0.12, size*0.5, 6),
+      new THREE.MeshStandardMaterial({ color: 0x2b1d12, roughness: 1 }));
+    trunk.position.y = size*0.25;
+    g.add(trunk);
+    const foliage = new THREE.Mesh(new THREE.IcosahedronGeometry(size*0.42, 0),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(`hsl(${120+hue},45%,26%)`), roughness: 0.9, flatShading: true }));
+    foliage.position.y = size*0.62;
+    g.add(foliage);
+  } else if (type === 1) { // bush
+    const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(size*0.32, 0),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color(`hsl(${110+hue},40%,22%)`), roughness: 0.95, flatShading: true }));
+    bush.scale.set(1.3, 0.75, 1.3);
+    bush.position.y = size*0.2;
+    g.add(bush);
+  } else { // lamp
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, size*0.55, 6),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6, metalness: 0.4 }));
+    post.position.y = size*0.275;
+    g.add(post);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffe9a8 }));
+    bulb.position.y = size*0.55;
+    g.add(bulb);
+    const glow = new THREE.PointLight(0xffd76e, 0.55, 4.5, 2);
+    glow.position.y = size*0.55;
+    g.add(glow);
+  }
+  return g;
+}
+for (let i = 0; i < NUM_DECOS; i++) {
+  const side = i % 2 === 0 ? -1 : 1;
+  const type = i % 3;
+  const hue = (i * 23) % 60;
+  const size = 1.1 + (i * 7) % 12 / 10;
+  const g = makeDeco(type, hue, size);
+  const xOff = side * (ROAD_W/2 + 0.6 + (i * 13) % 3.4);
+  const z = 4 - (i / NUM_DECOS) * SPAN;
+  g.position.set(xOff, 0, z);
+  decoGroup.add(g);
+  decos.push(g);
+}
+
+// ── Sparse starfield backdrop ─────────────────────────────────────
+{
+  const starCount = 160;
+  const pos = new Float32Array(starCount * 3);
+  for (let i = 0; i < starCount; i++) {
+    pos[i*3]   = (Math.random() - 0.5) * 90;
+    pos[i*3+1] = 4 + Math.random() * 34;
+    pos[i*3+2] = -Math.random() * 120 - 10;
+  }
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xbfc6ff, size: 0.12, transparent: true, opacity: 0.7 }));
+  scene.add(stars);
+}
+
+// ── Canvas-texture sprite helper ─────────────────────────────────
+function makeTextSprite(text, { w=256, h=64, font='bold 30px Segoe UI', fg='#94a3b8', bg='rgba(15,23,42,0.78)', border='rgba(100,116,139,0.6)', radius=16 } = {}) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = bg;
+  ctx.beginPath(); ctx.roundRect ? ctx.roundRect(2,2,w-4,h-4,radius) : ctx.rect(2,2,w-4,h-4); ctx.fill();
+  ctx.strokeStyle = border; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = fg; ctx.font = font; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, w/2, h/2 + 1);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  return new THREE.Sprite(mat);
+}
+function makeGlowTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(64,64,0,64,64,64);
+  g.addColorStop(0, 'rgba(167,139,250,0.9)');
+  g.addColorStop(0.5, 'rgba(124,58,237,0.35)');
+  g.addColorStop(1, 'rgba(124,58,237,0)');
+  ctx.fillStyle = g; ctx.fillRect(0,0,128,128);
+  return new THREE.CanvasTexture(c);
+}
+const glowTex = makeGlowTexture();
+
+// ── Runner model ───────────────────────────────────────────────────
+// Anatomy reference (metres, feet at y=0): hip 0.92, shoulder 1.37,
+// neck 1.50, head centre 1.645 → ~1.80 tall, ~6.4 head-heights.
+const SKIN = 0xd8ad86;
+
+// Tapered torso as a solid of revolution (hips → waist → chest → shoulders),
+// squashed in Z so the cross-section is elliptical like a real ribcage.
+function makeTorsoMesh(mat) {
+  const profile = [
+    [0.02, 0.820], [0.150, 0.840], [0.152, 0.915], [0.136, 1.015],
+    [0.144, 1.105], [0.166, 1.195], [0.180, 1.285], [0.168, 1.345],
+    [0.115, 1.385], [0.02, 1.398],
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  const m = new THREE.Mesh(new THREE.LatheGeometry(profile, 24), mat);
+  m.scale.z = 0.76;
+  return m;
+}
+
+// Two-segment limb: pivot → upper segment → joint → lower segment.
+// Rotating `joint.rotation.x` bends a real elbow/knee.
+function makeJointedLimb(upperLen, upperRad, lowerLen, lowerRad, upperMat, lowerMat) {
+  const pivot = new THREE.Group();
+  const upper = new THREE.Mesh(
+    new THREE.CapsuleGeometry(upperRad, Math.max(0.02, upperLen - upperRad * 2), 4, 12), upperMat);
+  upper.position.y = -upperLen / 2;
+  pivot.add(upper);
+
+  const joint = new THREE.Group();
+  joint.position.y = -upperLen;
+  pivot.add(joint);
+
+  const lower = new THREE.Mesh(
+    new THREE.CapsuleGeometry(lowerRad, Math.max(0.02, lowerLen - lowerRad * 2), 4, 12), lowerMat);
+  lower.position.y = -lowerLen / 2;
+  joint.add(lower);
+
+  return { pivot, joint, lowerLen };
+}
+
+function buildFigure(kind) {
+  const hero = kind === 'hero';
+  const g = new THREE.Group();
+
+  const skinMat  = new THREE.MeshStandardMaterial({ color: SKIN, roughness: 0.66 });
+  const shirtMat = hero
+    ? new THREE.MeshStandardMaterial({ color: 0x9d5cff, roughness: 0.38, metalness: 0.25, emissive: 0x6d28d9, emissiveIntensity: 0.55 })
+    : new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.62, emissive: 0x1e3a8a, emissiveIntensity: 0.18 });
+  const pantMat = new THREE.MeshStandardMaterial({ color: hero ? 0x6366f1 : 0x2447a8, roughness: 0.75 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: hero ? 0xd8b4fe : 0xe2e8f0, roughness: 0.5 });
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x11151d, roughness: 0.5, metalness: 0.35 });
+
+  g.add(makeTorsoMesh(shirtMat));
+
+  // Neck + shoulder deltoids fill the gaps that made the old rig look like a toy
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.053, 0.061, 0.12, 12), skinMat);
+  neck.position.set(0, 1.410, 0.004);
+  g.add(neck);
+  for (const s of [-1, 1]) {
+    const delt = new THREE.Mesh(new THREE.SphereGeometry(0.077, 12, 10), shirtMat);
+    delt.scale.set(1, 0.92, 0.86);
+    delt.position.set(s * 0.176, 1.267, 0);
+    g.add(delt);
+  }
+
+  // ── Head ──
+  const head = new THREE.Group();
+  head.position.set(0, 1.560, 0);
+  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.125, 22, 18), skinMat);
+  skull.scale.set(1, 1.12, 1.04);
+  head.add(skull);
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(0.098, 14, 12), skinMat);
+  jaw.scale.set(0.94, 0.8, 0.95);
+  jaw.position.set(0, -0.062, -0.016);
+  head.add(jaw);
+  for (const s of [-1, 1]) {
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.031, 10, 8), skinMat);
+    ear.scale.set(0.5, 1, 0.78);
+    ear.position.set(s * 0.124, -0.004, 0.004);
+    head.add(ear);
+  }
+
+  if (hero) {
+    // Golden swept-back spikes
+    const spikeMat = new THREE.MeshStandardMaterial({ color: 0xffd700, emissive: 0xffb300, emissiveIntensity: 0.55, roughness: 0.38 });
+    for (let i = 0; i < 11; i++) {
+      const a = (i / 11) * Math.PI * 2;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.032, 0.19, 6), spikeMat);
+      const r = 0.088;
+      spike.position.set(Math.cos(a) * r, 0.085 + Math.sin(a * 2) * 0.012, Math.sin(a) * r * 0.9);
+      spike.lookAt(spike.position.x * 2.4, spike.position.y + 0.26, spike.position.z * 2.4 + 0.06);
+      head.add(spike);
+    }
+  } else {
+    // Messy dev hair: skull cap + a few stray tufts
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x241a10, roughness: 0.95 });
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.129, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
+    cap.scale.set(1.02, 1.2, 1.06);
+    cap.position.y = 0.008;
+    head.add(cap);
+    for (const [x, y, z, r] of [[-0.06, 0.108, 0.03, 0.035], [0.035, 0.122, -0.02, 0.03], [0.075, 0.09, 0.05, 0.026]]) {
+      const tuft = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), hairMat);
+      tuft.position.set(x, y, z);
+      head.add(tuft);
+    }
+    // Glasses — temples down the sides read clearly from behind
+    for (const s of [-1, 1]) {
+      const temple = new THREE.Mesh(new THREE.BoxGeometry(0.011, 0.014, 0.15), frameMat);
+      temple.position.set(s * 0.124, 0.012, -0.03);
+      head.add(temple);
+      const lensRim = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.007, 6, 16), frameMat);
+      lensRim.position.set(s * 0.055, 0.012, -0.108);
+      head.add(lensRim);
+    }
+  }
+  g.add(head);
+
+  // ── Limbs ──
+  const legL = makeJointedLimb(0.41, 0.098, 0.37, 0.072, pantMat, pantMat);
+  const legR = makeJointedLimb(0.41, 0.098, 0.37, 0.072, pantMat, pantMat);
+  legL.pivot.position.set(-0.088, 0.84, 0);
+  legR.pivot.position.set(0.088, 0.84, 0);
+  for (const leg of [legL, legR]) {
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.072, 0.235), shoeMat);
+    shoe.position.set(0, -leg.lowerLen - 0.022, -0.052);
+    leg.joint.add(shoe);
+    g.add(leg.pivot);
+  }
+
+  const armL = makeJointedLimb(0.30, 0.062, 0.29, 0.05, shirtMat, hero ? shirtMat : skinMat);
+  const armR = makeJointedLimb(0.30, 0.062, 0.29, 0.05, shirtMat, hero ? shirtMat : skinMat);
+  armL.pivot.position.set(-0.196, 1.267, 0);
+  armR.pivot.position.set(0.196, 1.267, 0);
+  for (const arm of [armL, armR]) {
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.054, 10, 8), skinMat);
+    hand.scale.set(0.85, 1.05, 0.7);
+    hand.position.y = -arm.lowerLen - 0.026;
+    arm.joint.add(hand);
+    g.add(arm.pivot);
+  }
+
+  return {
+    group: g, head, shirtMat,
+    hipL: legL.pivot, hipR: legR.pivot, kneeL: legL.joint, kneeR: legR.joint,
+    shoulderL: armL.pivot, shoulderR: armR.pivot, elbowL: armL.joint, elbowR: armR.joint,
+  };
+}
+
+function buildRunner() {
+  const root = new THREE.Group();
+
+  // ---- Normal (tired Glance engineer) ----
+  const dev = buildFigure('dev');
+  const normalRig = dev.group;
+  const hoodieMat = dev.shirtMat;
+
+  const sweat = makeTextSprite('💧', { w:64, h:64, font:'34px sans-serif', bg:'rgba(0,0,0,0)', border:'rgba(0,0,0,0)' });
+  sweat.scale.set(0.19, 0.19, 1); sweat.position.set(-0.2, 1.575, 0.1); sweat.visible = false;
+  const hurtMark = makeTextSprite('!!', { w:80, h:64, font:'bold 40px sans-serif', fg:'#ff6464', bg:'rgba(0,0,0,0)', border:'rgba(0,0,0,0)' });
+  hurtMark.scale.set(0.3, 0.25, 1); hurtMark.position.set(0, 2.15, 0); hurtMark.visible = false;
+  normalRig.add(sweat, hurtMark);
+
+  const nametag = makeTextSprite('Glance · Software Engineer', { w:380, h:56, font:'20px Segoe UI, system-ui' });
+  nametag.scale.set(1.0, 0.148, 1); nametag.position.set(0, 1.91, 0);
+  normalRig.add(nametag);
+
+  // ── Engineer kit: headphones + laptop backpack ──
+  const darkMat   = new THREE.MeshStandardMaterial({ color: 0x1a1f2b, roughness: 0.55, metalness: 0.15 });
+  const accentMat = new THREE.MeshStandardMaterial({ color: 0x7c3aed, roughness: 0.4, metalness: 0.3, emissive: 0x4c1d95, emissiveIntensity: 0.35 });
+
+  const headband = new THREE.Mesh(new THREE.TorusGeometry(0.142, 0.019, 8, 22, Math.PI), darkMat);
+  headband.position.set(0, 0.012, 0);
+  dev.head.add(headband);
+  for (const s of [-1, 1]) {
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.042, 14), darkMat);
+    cup.rotation.z = Math.PI / 2;
+    cup.position.set(s * 0.142, -0.004, 0.004);
+    dev.head.add(cup);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.039, 0.0065, 6, 14), accentMat);
+    ring.rotation.y = Math.PI / 2;
+    ring.position.set(s * 0.163, -0.004, 0.004);
+    dev.head.add(ring);
+  }
+
+  const bagMat = new THREE.MeshStandardMaterial({ color: 0x232b3d, roughness: 0.72 });
+  const bag = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.40, 0.15), bagMat);
+  bag.position.set(0, 1.070, 0.207);
+  normalRig.add(bag);
+  const bagFlap = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.125, 0.165), bagMat);
+  bagFlap.position.set(0, 1.227, 0.212);
+  normalRig.add(bagFlap);
+  const bagPocket = new THREE.Mesh(new THREE.BoxGeometry(0.185, 0.135, 0.03),
+    new THREE.MeshStandardMaterial({ color: 0x1a2030, roughness: 0.78 }));
+  bagPocket.position.set(0, 0.970, 0.288);
+  normalRig.add(bagPocket);
+  for (const s of [-1, 1]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.38, 0.042), bagMat);
+    strap.position.set(s * 0.132, 1.160, 0.072);
+    strap.rotation.x = -0.28;
+    normalRig.add(strap);
+  }
+  const patch = makeTextSprite('G', { w:64, h:64, font:'bold 34px Segoe UI, system-ui', fg:'#c4b5fd', bg:'rgba(0,0,0,0)', border:'rgba(0,0,0,0)' });
+  patch.scale.set(0.115, 0.115, 1); patch.position.set(0, 1.150, 0.29);
+  normalRig.add(patch);
+
+  root.add(normalRig);
+
+  // ---- Fast (Parallax hero) ----
+  const hero = buildFigure('hero');
+  const fastRig = hero.group;
+
+  const logo = makeTextSprite('P', { w:64, h:64, font:'bold 40px monospace', fg:'#ffffff', bg:'rgba(0,0,0,0)', border:'rgba(0,0,0,0)' });
+  logo.scale.set(0.19, 0.19, 1); logo.position.set(0, 1.135, 0.145);
+  fastRig.add(logo);
+
+  const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, opacity: 0.65, depthWrite: false, blending: THREE.AdditiveBlending }));
+  aura.scale.set(1.8, 1.8, 1); aura.position.set(0, 1.25, 0);
+  fastRig.add(aura);
+
+  root.add(fastRig);
+  fastRig.visible = false;
+
+  return { root, normalRig, fastRig, dev, hero, hoodieMat, sweat, hurtMark, aura };
+}
+
+// Run cycle: hips swing, knees bend on the recovery half, elbows stay bent ~90°.
+function animateFigure(fig, lp, fast) {
+  const hipA = Math.sin(lp) * (fast ? 0.85 : 0.5);
+  const armA = Math.sin(lp) * (fast ? 0.9 : 0.55);
+  const kneeGain = fast ? 1.55 : 1.15;
+
+  fig.hipL.rotation.x = hipA;
+  fig.hipR.rotation.x = -hipA;
+  fig.kneeL.rotation.x = -(0.16 + Math.max(0, -hipA) * kneeGain);
+  fig.kneeR.rotation.x = -(0.16 + Math.max(0, hipA) * kneeGain);
+
+  fig.shoulderL.rotation.x = -armA;
+  fig.shoulderR.rotation.x = armA;
+  fig.shoulderL.rotation.z = -0.1;
+  fig.shoulderR.rotation.z = 0.1;
+  const elbowBase = fast ? 1.35 : 1.0;
+  fig.elbowL.rotation.x = -(elbowBase + Math.max(0, -armA) * 0.45);
+  fig.elbowR.rotation.x = -(elbowBase + Math.max(0, armA) * 0.45);
+
+  // Vertical bob + forward lean, with the head counter-rotating to stay level
+  fig.group.position.y = Math.abs(Math.sin(lp * 2)) * (fast ? 0.042 : 0.022);
+  fig.group.rotation.x = fast ? -0.15 : -0.06;
+  fig.head.rotation.x = -fig.group.rotation.x * 0.7;
+}
+
+const runner = buildRunner();
+runner.root.position.set(0, 0, 1.4);
+scene.add(runner.root);
+
+// Speed-trail sprite pool for fast mode
+const TRAIL_COUNT = 14;
+const trailTex = makeGlowTexture();
+const trails = [];
+for (let i = 0; i < TRAIL_COUNT; i++) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: trailTex, color: 0xa78bfa, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
+  s.scale.set(0.5, 0.5, 1);
+  s.userData = { life: 0 };
+  scene.add(s);
+  trails.push(s);
+}
+let trailSpawnTimer = 0;
+
+// Transform ring particles
+const RING_COUNT = 18;
+const ringGroup = new THREE.Group();
+const ringMat = new THREE.MeshBasicMaterial({ color: 0xa78bfa, transparent: true, opacity: 0 });
+const ringParticles = [];
+for (let i = 0; i < RING_COUNT; i++) {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 8), ringMat.clone());
+  ringGroup.add(m);
+  ringParticles.push(m);
+}
+scene.add(ringGroup);
+ringGroup.position.copy(runner.root.position).setY(1.4);
+
+// ── Confetti (end screen) ───────────────────────────────────────
+const CONFETTI_N = 90;
+const confColors = [0xa78bfa,0x7c3aed,0xffd700,0xf472b6,0x34d399,0x60a5fa];
+let confetti = [];
+function spawnConfetti() {
+  clearConfetti();
+  for (let i = 0; i < CONFETTI_N; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: confColors[i % confColors.length], side: THREE.DoubleSide });
+    const geo = new THREE.PlaneGeometry(0.09 + Math.random()*0.07, 0.05 + Math.random()*0.06);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set((Math.random()-0.5)*5.5, 4 + Math.random()*3, camera.position.z - 3.5 - Math.random()*2);
+    m.userData = {
+      vx: (Math.random()-0.5)*0.09,
+      vy: -(0.05 + Math.random()*0.09),
+      rot: Math.random()*Math.PI*2,
+      rotV: (Math.random()-0.5)*0.12,
+    };
+    m.rotation.z = m.userData.rot;
+    scene.add(m);
+    confetti.push(m);
+  }
+}
+function clearConfetti() {
+  for (const m of confetti) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }
+  confetti = [];
+}
+
+// ══════════════════════════════════════════════════════════════════
+// Update (frame-based, matches original timers 1:1)
+// ══════════════════════════════════════════════════════════════════
 function update() {
   frameT++;
 
-  // Scroll
-  scrollY += curSpeed;
-  for (const d of dashes) { d.y += curSpeed; if (d.y > H) d.y -= H; }
-  for (const d of decos)  { d.y += curSpeed * 0.92; if (d.y > H + 80) d.y -= H + 160; }
+  const dz = curSpeed * Z_SCALE;
+  for (const d of dashes) {
+    d.position.z += dz;
+    if (d.position.z > 4) d.position.z -= SPAN;
+  }
+  for (const d of decos) {
+    d.position.z += dz * 0.92;
+    if (d.position.z > 4) d.position.z -= SPAN;
+  }
+  for (const t of towers) {
+    t.position.z += dz;
+    if (t.position.z > 4) t.position.z -= SKYLINE_SPAN;
+  }
+  circuitTex.offset.y -= dz * 0.09;
 
   if (wobbleTimer > 0) wobbleTimer--;
 
   if (nextObsTimer > 0) {
     nextObsTimer--;
-    if (nextObsTimer === 0) advanceObstacle();
+    failBanner.classList.toggle('show', nextObsTimer > 0);
+    if (nextObsTimer === 0) { failBanner.classList.remove('show'); advanceObstacle(); }
   }
 
   if (state === 'transform') {
     transformT++;
-    if (transformT >= 88) { state = 'fast'; curSpeed = fastSpeed; fastIdx = 0; fastTimer = 0; }
+    if (transformT >= 88) {
+      state = 'fast'; curSpeed = fastSpeed; fastIdx = 0; fastTimer = 0;
+      showScreen('fast');
+      triggerToast();
+    }
   }
 
   if (state === 'fast') {
     fastTimer++;
+    trailSpawnTimer--;
+    if (trailSpawnTimer <= 0) { spawnTrail(); trailSpawnTimer = 4; }
     if (fastTimer > 65) {
       fastTimer = 0; fastIdx++;
-      if (fastIdx >= FAST_ANSWERS.length) { state = 'end'; spawnConfetti(); }
+      if (fastIdx >= FAST_ANSWERS.length) { state = 'end'; showScreen('end'); renderStats(); spawnConfetti(); }
+      else triggerToast();
     }
   }
 
   for (const c of confetti) {
-    c.x += c.vx; c.y += c.vy; c.vy += 0.06; c.rot += c.rotV;
+    c.position.x += c.userData.vx; c.position.y += c.userData.vy;
+    c.userData.vy -= 0.0016;
+    c.rotation.z += c.userData.rotV;
   }
-}
-
-// ── Drawing helpers ─────────────────────────────────────────────
-function rr2(ctx, x, y, w, h, r) {
-  ctx.beginPath();
-  ctx.moveTo(x+r, y); ctx.lineTo(x+w-r, y);
-  ctx.quadraticCurveTo(x+w, y, x+w, y+r);
-  ctx.lineTo(x+w, y+h-r); ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
-  ctx.lineTo(x+r, y+h); ctx.quadraticCurveTo(x, y+h, x, y+h-r);
-  ctx.lineTo(x, y+r); ctx.quadraticCurveTo(x, y, x+r, y);
-  ctx.closePath();
-}
-
-function wrapText(text, x, y, maxW, lh) {
-  const words = text.split(' '); let line = '', cy = y;
-  for (const w of words) {
-    const test = line ? line + ' ' + w : w;
-    if (ctx.measureText(test).width > maxW && line) {
-      ctx.fillText(line, x, cy); line = w; cy += lh;
-    } else line = test;
-  }
-  ctx.fillText(line, x, cy);
-}
-
-// ── Scene drawing ────────────────────────────────────────────────
-function drawScene(fast) {
-  // Side terrain
-  ctx.fillStyle = fast ? '#0e1a0e' : '#0d1a0d';
-  ctx.fillRect(0, 0, rl(), H);
-  ctx.fillRect(rr(), 0, W - rr(), H);
-
-  // Road surface
-  const rdGrd = ctx.createLinearGradient(rl(), 0, rr(), 0);
-  rdGrd.addColorStop(0, '#161626'); rdGrd.addColorStop(0.5, '#1a1a30'); rdGrd.addColorStop(1, '#161626');
-  ctx.fillStyle = rdGrd;
-  ctx.fillRect(rl(), 0, rw(), H);
-
-  // Road edge lines
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(rl(), 0); ctx.lineTo(rl(), H); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(rr(), 0); ctx.lineTo(rr(), H); ctx.stroke();
-
-  // Center dashes
-  const dh = H / 18;
-  ctx.fillStyle = fast ? 'rgba(167,139,250,0.55)' : 'rgba(255,255,255,0.45)';
-  for (const d of dashes) {
-    const y = ((d.y % H) + H) % H;
-    ctx.fillRect(W/2 - 2, y, 4, dh * 0.55);
-  }
-
-  // Side decorations
-  for (const d of decos) {
-    const y = ((d.y % H) + H) % H;
-    const x = d.side === 0
-      ? rl() - d.xOff - d.size * 0.5
-      : rr() + d.xOff + d.size * 0.5;
-
-    if (d.type === 0) {
-      // Tree
-      ctx.fillStyle = `hsl(${120 + d.hue}, 45%, 22%)`;
-      ctx.beginPath(); ctx.arc(x, y, d.size * 0.75, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = `hsl(${120 + d.hue}, 55%, 32%)`;
-      ctx.beginPath(); ctx.arc(x - d.size*0.2, y - d.size*0.2, d.size * 0.52, 0, Math.PI*2); ctx.fill();
-    } else if (d.type === 1) {
-      // Bush
-      ctx.fillStyle = `hsl(${110 + d.hue}, 40%, 20%)`;
-      ctx.beginPath(); ctx.ellipse(x, y, d.size * 0.9, d.size * 0.55, 0, 0, Math.PI*2); ctx.fill();
-    } else {
-      // Lamp post
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(x - 2, y - d.size * 1.6, 4, d.size * 1.6);
-      ctx.fillStyle = fast ? '#ffd70066' : '#ffeaa744';
-      ctx.beginPath(); ctx.arc(x, y - d.size * 1.6, 6, 0, Math.PI*2); ctx.fill();
-      if (fast) {
-        ctx.fillStyle = 'rgba(255,215,0,0.12)';
-        ctx.beginPath(); ctx.arc(x, y - d.size * 1.6, 18, 0, Math.PI*2); ctx.fill();
-      }
+  for (const t of trails) {
+    if (t.userData.life > 0) {
+      t.userData.life -= 1/24;
+      t.material.opacity = Math.max(0, t.userData.life) * 0.5;
+      t.position.z += 0.05;
+      t.scale.multiplyScalar(1.015);
     }
   }
 
-  // Speed lines on road when fast
-  if (fast) {
-    ctx.strokeStyle = 'rgba(167,139,250,0.12)'; ctx.lineWidth = 1;
-    for (let i = 0; i < 5; i++) {
-      const lx = rl() + 10 + i * (rw() / 5);
-      ctx.beginPath(); ctx.moveTo(lx, 0); ctx.lineTo(lx, H); ctx.stroke();
-    }
+  updateRunnerPose();
+  updateFlashes();
+}
+
+function triggerToast() {
+  fastToast.textContent = FAST_ANSWERS[fastIdx];
+  fastToast.classList.remove('show');
+  void fastToast.offsetWidth;
+  fastToast.classList.add('show');
+}
+
+function spawnTrail() {
+  const t = trails.find(x => x.userData.life <= 0) || trails[0];
+  t.userData.life = 1;
+  t.material.opacity = 0.5;
+  t.scale.set(0.4, 0.4, 1);
+  t.position.set(runner.root.position.x + (Math.random()-0.5)*0.3, 1.3 + Math.random()*0.3, runner.root.position.z + 0.3);
+}
+
+function renderStats() {
+  statsCard.innerHTML = '';
+  for (const [lbl, val] of STATS) {
+    const row = document.createElement('div');
+    row.className = 'statRow';
+    row.innerHTML = `<span class="lbl">${lbl}</span><span class="val">${val}</span>`;
+    statsCard.appendChild(row);
   }
 }
 
-// ── Runner (top-down, seen from behind) ──────────────────────────
-function drawRunner(cx, cy, fast, hurt, wobX) {
-  ctx.save();
-  ctx.translate(cx + wobX, cy);
+function updateFlashes() {
+  // Wrong-answer red flash (matches original wobbleTimer>22 window)
+  let lA = 0, rA = 0;
+  if (wobbleTimer > 22) {
+    const a = (wobbleTimer - 22) / 14 * 0.38;
+    if (wobbleDir === 0) lA = a; else rA = a;
+  }
+  flashRedL.style.opacity = lA;
+  flashRedR.style.opacity = rA;
+
+  // Transform white/purple flash
+  let wOp = 0, pOp = 0;
+  if (state === 'transform') {
+    if (transformT < 18) wOp = 0.85 * (1 - transformT/18);
+    const tf = transformT/88;
+    if (tf > 0.55) pOp = Math.min(1, (tf - 0.55) * 2.2 * 0.55);
+  }
+  flashWhite.style.opacity = wOp;
+  flashPurple.style.opacity = pOp;
+}
+
+function updateRunnerPose() {
+  const fast = state === 'fast';
+  const inTransform = state === 'transform';
+  const tf = inTransform ? transformT/88 : 0;
+  const showFastRig = fast || state === 'end' || (inTransform && tf > 0.45);
+
+  runner.normalRig.visible = !showFastRig;
+  runner.fastRig.visible = showFastRig;
 
   const lp = frameT * (fast ? 0.24 : 0.085);
-  const ls = Math.sin(lp);
+  animateFigure(showFastRig ? runner.hero : runner.dev, lp, fast || showFastRig);
 
-  if (!fast) {
-    // ── Slow / tired developer runner ──
-    const legSwing = ls * 9;
+  // Hurt color shift (gray -> red) on the normal hoodie
+  const t = Math.min(1, hurtLvl / 2);
+  runner.hoodieMat.color.setRGB(
+    (74 + (165-74)*t)/255, (85 + (44-85)*t)/255, (104 + (44-104)*t)/255
+  );
+  runner.sweat.visible = hurtLvl >= 1 && !showFastRig;
+  runner.hurtMark.visible = hurtLvl >= 2 && !showFastRig;
 
-    // Hoodie colour — neutral gray, shifts red with hurt
-    const hR = Math.round(74  + (165 - 74)  * hurt / 2);
-    const hG = Math.round(85  + (44  - 85)  * hurt / 2);
-    const hB = Math.round(104 + (44  - 104) * hurt / 2);
-    const hoodieCol  = `rgb(${hR},${hG},${hB})`;
-    const hoodieDark = `rgb(${Math.round(hR*0.65)},${Math.round(hG*0.65)},${Math.round(hB*0.65)})`;
+  if (showFastRig) {
+    const pulse = 1 + Math.sin(frameT * 0.15) * 0.12;
+    runner.aura.scale.set(1.8*pulse, 1.8*pulse, 1);
+  }
 
-    // Shadow
-    ctx.fillStyle = 'rgba(0,0,0,0.3)';
-    ctx.beginPath(); ctx.ellipse(0, 24, 14, 5, 0, 0, Math.PI*2); ctx.fill();
+  // Lateral wobble + roll
+  const wobX = wobbleTimer > 0 ? Math.sin(wobbleTimer * 0.55) * 0.55 : 0;
+  runner.root.position.x += (wobX - runner.root.position.x) * 0.4;
+  runner.root.rotation.z = wobX * 0.12;
+  ringGroup.position.x = runner.root.position.x;
 
-    // Legs — dark jeans
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath(); ctx.ellipse(-7, 14 + legSwing, 5, 10, 0.1, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(7, 14 - legSwing, 5, 10, -0.1, 0, Math.PI*2); ctx.fill();
-
-    // Shoes
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath(); ctx.ellipse(-7, 22 + legSwing, 6, 4, 0, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(7, 22 - legSwing, 6, 4, 0, 0, Math.PI*2); ctx.fill();
-
-    // Hood hanging behind the head (back-view hoodie detail)
-    ctx.fillStyle = hoodieDark;
-    ctx.beginPath();
-    ctx.moveTo(-10, -9);
-    ctx.quadraticCurveTo(-13, -21, 0, -23);
-    ctx.quadraticCurveTo(13, -21, 10, -9);
-    ctx.closePath(); ctx.fill();
-
-    // Hoodie body
-    ctx.fillStyle = hoodieCol;
-    ctx.beginPath();
-    ctx.moveTo(-13, 4); ctx.quadraticCurveTo(-15, -4, -10, -9);
-    ctx.lineTo(10, -9); ctx.quadraticCurveTo(15, -4, 13, 4);
-    ctx.closePath(); ctx.fill();
-
-    // Center back seam
-    ctx.strokeStyle = hoodieDark; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(0, 3); ctx.stroke();
-
-    // Arms
-    const as = Math.sin(lp + Math.PI) * 0.55;
-    ctx.fillStyle = hoodieCol;
-    ctx.save(); ctx.translate(-13, -3); ctx.rotate(-0.3 + as);
-    ctx.fillRect(-3, 0, 5, 13); ctx.restore();
-    ctx.save(); ctx.translate(13, -3); ctx.rotate(0.3 - as);
-    ctx.fillRect(-2, 0, 5, 13); ctx.restore();
-
-    // Head
-    ctx.fillStyle = '#c8a882';
-    ctx.beginPath(); ctx.arc(0, -19, 12, 0, Math.PI*2); ctx.fill();
-
-    // Ears
-    ctx.fillStyle = '#b89870';
-    ctx.beginPath(); ctx.ellipse(-12, -19, 3, 4, 0, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(12, -19, 3, 4, 0, 0, Math.PI*2); ctx.fill();
-
-    // Messy dev hair
-    ctx.fillStyle = '#2d1f0f';
-    ctx.beginPath(); ctx.arc(0, -23, 11, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = '#3d2b1f';
-    ctx.beginPath(); ctx.arc(-8, -30, 4, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.arc(3, -32, 3.5, 0, Math.PI*2); ctx.fill();
-
-    // Sweat if hurt
-    if (hurt >= 1) {
-      ctx.fillStyle = '#60c8f0';
-      ctx.beginPath(); ctx.ellipse(-16, -14, 2.5, 3.5, 0.4, 0, Math.PI*2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(16, -11, 2, 3, -0.3, 0, Math.PI*2); ctx.fill();
+  // Transform ring expansion
+  if (inTransform) {
+    ringGroup.visible = true;
+    const r = 0.6 + tf * 2.6;
+    for (let i = 0; i < RING_COUNT; i++) {
+      const a = (i/RING_COUNT) * Math.PI*2 + transformT * 0.09;
+      const p = ringParticles[i];
+      p.position.set(Math.cos(a)*r, Math.sin(a*1.3)*0.5, Math.sin(a)*r*0.5);
+      p.material.opacity = (1 - tf) * 0.85;
+      p.scale.setScalar(0.6 + tf*1.4);
     }
-    if (hurt >= 2) {
-      ctx.fillStyle = 'rgba(255,100,100,0.7)';
-      ctx.font = 'bold 14px sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText('!!', 0, -36);
-    }
-
-    // Floating nametag — pick longest label that fits within road width
-    const tagCandidates = ['inmobi-glance developer', 'developer'];
-    const tagPad = 6, tagH = 13, maxTagW = 110;
-    ctx.font = '7.5px Segoe UI, system-ui';
-    let tagText = null;
-    for (const tt of tagCandidates) {
-      if (ctx.measureText(tt).width + tagPad * 2 <= maxTagW) { tagText = tt; break; }
-    }
-    if (tagText) {
-      const tw = ctx.measureText(tagText).width;
-      const tx = -tw / 2 - tagPad, ty = 30;
-      ctx.fillStyle = 'rgba(15,23,42,0.78)';
-      rr2(ctx, tx, ty, tw + tagPad * 2, tagH, 4); ctx.fill();
-      ctx.strokeStyle = 'rgba(100,116,139,0.45)'; ctx.lineWidth = 0.8;
-      rr2(ctx, tx, ty, tw + tagPad * 2, tagH, 4); ctx.stroke();
-      ctx.fillStyle = '#94a3b8'; ctx.textAlign = 'center';
-      ctx.fillText(tagText, 0, ty + tagH - 3);
-    }
-
   } else {
-    // ── Fast / Parallax runner ──
-    const legSwing = ls * 15;
-
-    // Speed lines trailing behind
-    for (let i = 0; i < 7; i++) {
-      const lx = (i % 2 === 0) ? -18 : -26;
-      const ly = 26 + i * 8;
-      ctx.strokeStyle = `rgba(167,139,250,${0.55 - i*0.07})`;
-      ctx.lineWidth = 2.5 - i * 0.2;
-      ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx + 24, ly); ctx.stroke();
-    }
-
-    // Shadow
-    ctx.fillStyle = 'rgba(124,58,237,0.28)';
-    ctx.beginPath(); ctx.ellipse(5, 26, 20, 6, 0.2, 0, Math.PI*2); ctx.fill();
-
-    // Legs (purple tights)
-    ctx.fillStyle = '#4f46e5';
-    ctx.beginPath(); ctx.ellipse(-7, 14 + legSwing, 5, 12, 0.1, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(7, 14 - legSwing, 5, 12, -0.1, 0, Math.PI*2); ctx.fill();
-
-    // White sneakers
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath(); ctx.ellipse(-7, 24 + legSwing, 7, 4, 0, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(7, 24 - legSwing, 7, 4, 0, 0, Math.PI*2); ctx.fill();
-
-    // Body (Parallax jacket)
-    const jGrd = ctx.createLinearGradient(-14, -10, 14, -10);
-    jGrd.addColorStop(0, '#6d28d9'); jGrd.addColorStop(0.5, '#7c3aed'); jGrd.addColorStop(1, '#6d28d9');
-    ctx.fillStyle = jGrd;
-    ctx.beginPath();
-    ctx.moveTo(-14, 5); ctx.quadraticCurveTo(-16, -5, -11, -10);
-    ctx.lineTo(11, -10); ctx.quadraticCurveTo(16, -5, 14, 5);
-    ctx.closePath(); ctx.fill();
-
-    // P logo on back
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.font = 'bold 9px monospace'; ctx.textAlign = 'center';
-    ctx.fillText('P', 0, -3);
-
-    // Arms
-    const as2 = Math.sin(lp + Math.PI) * 0.65;
-    ctx.fillStyle = '#6d28d9';
-    ctx.save(); ctx.translate(-14, -4); ctx.rotate(-0.4 + as2);
-    ctx.fillRect(-3, 0, 6, 14); ctx.restore();
-    ctx.save(); ctx.translate(14, -4); ctx.rotate(0.4 - as2);
-    ctx.fillRect(-3, 0, 6, 14); ctx.restore();
-
-    // Glow aura
-    const ga = ctx.createRadialGradient(0, -20, 3, 0, -20, 28);
-    ga.addColorStop(0, 'rgba(167,139,250,0.55)'); ga.addColorStop(1, 'rgba(167,139,250,0)');
-    ctx.fillStyle = ga;
-    ctx.beginPath(); ctx.arc(0, -20, 28, 0, Math.PI*2); ctx.fill();
-
-    // Head
-    ctx.fillStyle = '#c8a882';
-    ctx.beginPath(); ctx.arc(0, -20, 12, 0, Math.PI*2); ctx.fill();
-
-    // Ears
-    ctx.fillStyle = '#b89870';
-    ctx.beginPath(); ctx.ellipse(-12, -20, 3, 4.5, 0, 0, Math.PI*2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(12, -20, 3, 4.5, 0, 0, Math.PI*2); ctx.fill();
-
-    // Spiky golden hair
-    ctx.fillStyle = '#ffd700';
-    for (let s = 0; s < 8; s++) {
-      const a = (s / 7) * Math.PI - Math.PI;
-      const r1 = 12, r2 = 21, da = 0.2;
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(a - da)*r1, -20 + Math.sin(a - da)*r1);
-      ctx.lineTo(Math.cos(a)*r2,      -20 + Math.sin(a)*r2);
-      ctx.lineTo(Math.cos(a + da)*r1, -20 + Math.sin(a + da)*r1);
-      ctx.fill();
-    }
+    ringGroup.visible = false;
   }
 
-  ctx.restore();
+  // Camera follow: slight lag, dolly + FOV widen when fast, punch-in on transform
+  const targetFov = fast ? 62 : inTransform ? 58 + tf*8 : 52;
+  camera.fov += (targetFov - camera.fov) * 0.08;
+  camera.updateProjectionMatrix();
+
+  const camZ = fast ? 6.3 : inTransform ? 5.9 - tf*0.5 : 5.6;
+  const camY = fast ? 2.9 : 2.75;
+  camera.position.x += (wobX*0.35 - camera.position.x) * 0.08;
+  camera.position.y += (camY - camera.position.y) * 0.05;
+  camera.position.z += (camZ - camera.position.z) * 0.05;
+  camLook.set(wobX*0.5, 0.55, -10);
+  camera.lookAt(camLook);
+
+  // Fog + rim light mood shift
+  const fogColor = new THREE.Color(fast || inTransform ? FOG_FAST : FOG_NORMAL);
+  scene.fog.color.lerp(fogColor, 0.05);
+  rim.color.setHex(fast || inTransform ? 0xa78bfa : 0x7c3aed);
+  rim.intensity += ((fast ? 2.2 : inTransform ? 1.8 : 1.4) - rim.intensity) * 0.08;
+  bloomPass.strength += ((fast ? 0.95 : inTransform ? 1.1 : 0.55) - bloomPass.strength) * 0.08;
 }
 
-// ── UI panels ────────────────────────────────────────────────────
-function drawObstacleUI() {
-  const obs = OBSTACLES[obsIdx];
-  const cx = W / 2;
-
-  // Question card (top)
-  ctx.fillStyle = 'rgba(10,10,28,0.93)';
-  rr2(ctx, 10, 8, W - 20, H * 0.215, 14); ctx.fill();
-  ctx.strokeStyle = 'rgba(124,58,237,0.4)'; ctx.lineWidth = 1.5;
-  rr2(ctx, 10, 8, W - 20, H * 0.215, 14); ctx.stroke();
-
-  ctx.font = '22px serif'; ctx.textAlign = 'center';
-  ctx.fillText(obs.icon, cx, 36);
-
-  ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 14px Segoe UI, system-ui';
-  ctx.fillText(obs.q, cx, 58);
-
-  ctx.fillStyle = '#64748b'; ctx.font = '11px Segoe UI, system-ui';
-  ctx.fillText(`Obstacle ${obsIdx + 1} of ${OBSTACLES.length}`, cx, 76);
-
-  // Progress dots
-  for (let i = 0; i < OBSTACLES.length; i++) {
-    ctx.fillStyle = i < obsIdx ? '#34d399' : i === obsIdx ? '#7c3aed' : '#334155';
-    ctx.beginPath(); ctx.arc(cx + (i - (OBSTACLES.length-1)/2) * 16, 92, 4, 0, Math.PI*2); ctx.fill();
-  }
-
-  // Tap zone hints (translucent L / R overlays)
-  const hz = H * 0.27;
-  const hh = H * 0.54;
-  ctx.fillStyle = 'rgba(124,58,237,0.04)';
-  ctx.fillRect(0, hz, W/2, hh);
-  ctx.fillStyle = 'rgba(79,70,229,0.04)';
-  ctx.fillRect(W/2, hz, W/2, hh);
-  ctx.strokeStyle = 'rgba(124,58,237,0.12)'; ctx.lineWidth = 1;
-  ctx.beginPath(); ctx.moveTo(W/2, hz); ctx.lineTo(W/2, hz + hh); ctx.stroke();
-
-  // Arrow hints
-  ctx.fillStyle = 'rgba(167,139,250,0.25)';
-  ctx.font = 'bold 28px sans-serif'; ctx.textAlign = 'center';
-  const arrowY = H * 0.48;
-  ctx.fillText('◀', W * 0.15, arrowY);
-  ctx.fillText('▶', W * 0.85, arrowY);
-
-  // Option panels at bottom
-  const py   = H * 0.81;
-  const ph   = H * 0.165;
-  const pad  = 9;
-  const pw   = W / 2 - pad * 1.5;
-
-  for (let i = 0; i < 2; i++) {
-    const px = i === 0 ? pad : W/2 + pad * 0.5;
-    const tried = optTried[i];
-
-    ctx.fillStyle = tried ? 'rgba(90,20,20,0.82)' : 'rgba(20,20,50,0.88)';
-    rr2(ctx, px, py, pw, ph, 12); ctx.fill();
-    ctx.strokeStyle = tried ? '#ef4444' : (wobbleDir === i && wobbleTimer > 0 ? '#f97316' : '#7c3aed88');
-    ctx.lineWidth = tried ? 1.5 : 1.2;
-    rr2(ctx, px, py, pw, ph, 12); ctx.stroke();
-
-    const textX = px + pw / 2;
-    ctx.textAlign = 'center';
-
-    if (tried) {
-      // Original option name (dimmed, struck through via two lines)
-      ctx.fillStyle = '#6b7280'; ctx.font = '11px Segoe UI, system-ui';
-      const optLabel = obs.opts[i].t;
-      const tw = ctx.measureText(optLabel).width;
-      ctx.fillText(optLabel, textX, py + 17);
-      ctx.strokeStyle = '#6b7280'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(textX - tw/2, py + 13); ctx.lineTo(textX + tw/2, py + 13); ctx.stroke();
-
-      // Divider
-      ctx.strokeStyle = '#ef444444'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(px + 10, py + 26); ctx.lineTo(px + pw - 10, py + 26); ctx.stroke();
-
-      // Failure reason
-      ctx.fillStyle = '#fca5a5'; ctx.font = 'bold 11px Segoe UI, system-ui';
-      ctx.fillText('✗', textX, py + 40);
-      ctx.fillStyle = '#ef4444'; ctx.font = '10.5px Segoe UI, system-ui';
-      wrapText(optFails[i], textX, py + 54, pw - 14, 13);
-    } else {
-      ctx.fillStyle = '#94a3b8'; ctx.font = '10px Segoe UI, system-ui';
-      ctx.fillText(i === 0 ? '◀  TAP LEFT' : 'TAP RIGHT  ▶', textX, py + 17);
-      ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 12px Segoe UI, system-ui';
-      wrapText(obs.opts[i].t, textX, py + 34, pw - 12, 14);
-    }
-  }
-
-  // "Both failed" message
-  if (nextObsTimer > 0) {
-    const alpha = Math.min(1, nextObsTimer / 25);
-    ctx.save(); ctx.globalAlpha = alpha;
-    ctx.fillStyle = 'rgba(10,10,28,0.9)';
-    rr2(ctx, W/2 - 120, H * 0.49, 240, 38, 10); ctx.fill();
-    ctx.fillStyle = '#f97316'; ctx.font = 'bold 13px Segoe UI, system-ui';
-    ctx.textAlign = 'center';
-    ctx.fillText('😤  That didn\'t work... next!', W/2, H * 0.49 + 24);
-    ctx.restore();
-  }
+// ══════════════════════════════════════════════════════════════════
+// Resize
+// ══════════════════════════════════════════════════════════════════
+function resize() {
+  const mw = Math.min(window.innerWidth, 420);
+  const mh = window.innerHeight;
+  let W, H;
+  if (mw / mh > 400/710) { H = mh; W = Math.round(H * 400/710); }
+  else { W = mw; H = Math.round(W * 710/400); }
+  stage.style.width = W + 'px'; stage.style.height = H + 'px';
+  renderer.setSize(W, H);
+  composer.setSize(W, H);
+  bloomPass.resolution.set(W, H);
+  camera.aspect = W / H;
+  camera.updateProjectionMatrix();
 }
+window.addEventListener('resize', resize);
+resize();
 
-function drawParallaxScreen() {
-  const cx = W / 2;
+showScreen('title');
 
-  // Desperation card at top
-  ctx.fillStyle = 'rgba(10,10,28,0.93)';
-  rr2(ctx, 10, 8, W - 20, H * 0.215, 14); ctx.fill();
-  ctx.strokeStyle = 'rgba(124,58,237,0.4)'; ctx.lineWidth = 1.5;
-  rr2(ctx, 10, 8, W - 20, H * 0.215, 14); ctx.stroke();
-
-  ctx.font = '26px serif'; ctx.textAlign = 'center'; ctx.fillText('😩', cx, 36);
-  ctx.fillStyle = '#e2e8f0'; ctx.font = 'bold 14px Segoe UI, system-ui';
-  ctx.fillText('Nothing is working!', cx, 60);
-  ctx.fillStyle = '#94a3b8'; ctx.font = '12px Segoe UI, system-ui';
-  ctx.fillText('You tried everything...', cx, 80);
-  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 11px Segoe UI, system-ui';
-  ctx.fillText('There has to be a better way.', cx, 98);
-
-  // Glowing USE PARALLAX button
-  const by = H * 0.54;
-  const bw = W * 0.58, bh = 52;
-  const pulse = (Math.sin(frameT * 0.09) + 1) * 0.5;
-
-  // Outer glow
-  const glow = ctx.createRadialGradient(cx, by, 0, cx, by, 130);
-  glow.addColorStop(0, `rgba(124,58,237,${0.28 + pulse*0.18})`);
-  glow.addColorStop(1, 'rgba(124,58,237,0)');
-  ctx.fillStyle = glow; ctx.fillRect(0, by - 90, W, 180);
-
-  // Button
-  const bGrd = ctx.createLinearGradient(cx - bw/2, by, cx + bw/2, by);
-  bGrd.addColorStop(0, '#7c3aed'); bGrd.addColorStop(1, '#4f46e5');
-  ctx.fillStyle = bGrd;
-  rr2(ctx, cx - bw/2, by - bh/2, bw, bh, 26); ctx.fill();
-
-  // Shimmer
-  ctx.fillStyle = `rgba(255,255,255,${0.07 + pulse*0.06})`;
-  rr2(ctx, cx - bw/2, by - bh/2, bw, bh/2, 26); ctx.fill();
-
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 17px Segoe UI, system-ui';
-  ctx.textAlign = 'center'; ctx.fillText('⚡  USE PARALLAX', cx, by + 6);
-
-  // Pulse ring
-  ctx.strokeStyle = `rgba(167,139,250,${0.35 + pulse*0.45})`;
-  ctx.lineWidth = 2;
-  rr2(ctx, cx - bw/2 - pulse*9, by - bh/2 - pulse*9, bw + pulse*18, bh + pulse*18, 26 + pulse*9);
-  ctx.stroke();
-}
-
-function drawFastAnswerOverlay() {
-  if (fastIdx >= FAST_ANSWERS.length) return;
-  const t = fastTimer / 65;
-  const alpha = t < 0.15 ? t/0.15 : t > 0.75 ? (1-t)/0.25 : 1;
-  const msgY = H * 0.22 + H * 0.48 * t;
-
-  ctx.save(); ctx.globalAlpha = alpha;
-  ctx.fillStyle = 'rgba(10,10,28,0.92)';
-  rr2(ctx, W/2 - 150, msgY - 22, 300, 44, 10); ctx.fill();
-  ctx.strokeStyle = '#34d399'; ctx.lineWidth = 1.5;
-  rr2(ctx, W/2 - 150, msgY - 22, 300, 44, 10); ctx.stroke();
-  ctx.fillStyle = '#34d399'; ctx.font = 'bold 13px Segoe UI, system-ui';
-  ctx.textAlign = 'center'; ctx.fillText(FAST_ANSWERS[fastIdx], W/2, msgY + 6);
-  ctx.restore();
-
-  // Speed badge
-  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 10px Segoe UI, system-ui';
-  ctx.textAlign = 'right'; ctx.fillText('⚡ PARALLAX MODE', W - 10, H * 0.118);
-}
-
-// ── Title screen ─────────────────────────────────────────────────
-function drawTitle() {
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#0a0818'); bg.addColorStop(1, '#0d1a2d');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-
-  // Background road (dim)
-  drawScene(false);
-  ctx.fillStyle = 'rgba(6,6,18,0.78)'; ctx.fillRect(0, 0, W, H);
-
-  const cx = W/2, cy = H * 0.36;
-
-  // Purple glow center
-  const gc = ctx.createRadialGradient(cx, cy, 0, cx, cy, 180);
-  gc.addColorStop(0, 'rgba(124,58,237,0.22)'); gc.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = gc; ctx.fillRect(0, 0, W, H);
-
-  // Card
-  ctx.fillStyle = 'rgba(20,12,44,0.95)';
-  rr2(ctx, cx - 160, cy - 130, 320, 270, 20); ctx.fill();
-  ctx.strokeStyle = 'rgba(124,58,237,0.4)'; ctx.lineWidth = 1.5;
-  rr2(ctx, cx - 160, cy - 130, 320, 270, 20); ctx.stroke();
-
-  // Runner icon
-  ctx.font = '44px serif'; ctx.textAlign = 'center';
-  ctx.fillText('🏃', cx, cy - 70);
-
-  // Brand label
-  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 11px Segoe UI, system-ui';
-  ctx.fillText('PARALLAX PRESENTS', cx, cy - 24);
-
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 28px Segoe UI, system-ui';
-  ctx.fillText('SDLC RUNNER', cx, cy + 10);
-
-  ctx.fillStyle = '#94a3b8'; ctx.font = '12px Segoe UI, system-ui';
-  ctx.fillText('Can you ship without tribal knowledge?', cx, cy + 36);
-
-  ctx.fillStyle = '#475569'; ctx.font = '10px Segoe UI, system-ui';
-  ctx.fillText('← tap left   or   tap right →', cx, cy + 56);
-
-  // Start button
-  const bY = cy + 100;
-  const pulse = (Math.sin(frameT * 0.06) + 1) * 0.5;
-  const bGrd = ctx.createLinearGradient(cx - 95, bY, cx + 95, bY);
-  bGrd.addColorStop(0, '#7c3aed'); bGrd.addColorStop(1, '#4f46e5');
-  ctx.fillStyle = bGrd;
-  rr2(ctx, cx - 95, bY - 25, 190, 50, 25); ctx.fill();
-  ctx.fillStyle = `rgba(255,255,255,${0.08 + pulse*0.06})`;
-  rr2(ctx, cx - 95, bY - 25, 190, 25, 25); ctx.fill();
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 16px Segoe UI, system-ui';
-  ctx.textAlign = 'center'; ctx.fillText('TAP TO START  ▶', cx, bY + 6);
-
-  // Pulse ring
-  ctx.strokeStyle = `rgba(167,139,250,${0.3 + pulse*0.35})`;
-  ctx.lineWidth = 2;
-  rr2(ctx, cx - 95 - pulse*7, bY - 25 - pulse*7, 190 + pulse*14, 50 + pulse*14, 25 + pulse*7);
-  ctx.stroke();
-}
-
-// ── End screen ───────────────────────────────────────────────────
-function drawEnd() {
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#14033a'); bg.addColorStop(1, '#030d2a');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-
-  // Confetti
-  for (const c of confetti) {
-    ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.rot);
-    ctx.fillStyle = c.color; ctx.fillRect(-c.w/2, -c.h/2, c.w, c.h);
-    ctx.restore();
-  }
-
-  const cx = W/2;
-
-  // Trophy
-  ctx.font = '56px serif'; ctx.textAlign = 'center';
-  ctx.fillText('🏆', cx, H*0.16);
-
-  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 12px Segoe UI, system-ui';
-  ctx.fillText('PR SHIPPED IN RECORD TIME!', cx, H*0.26);
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 24px Segoe UI, system-ui';
-  ctx.fillText('You saved 4 days', cx, H*0.33);
-
-  // Stats card
-  ctx.fillStyle = 'rgba(20,12,44,0.92)';
-  rr2(ctx, cx - 148, H*0.38, 296, 186, 16); ctx.fill();
-  ctx.strokeStyle = 'rgba(124,58,237,0.45)'; ctx.lineWidth = 1.5;
-  rr2(ctx, cx - 148, H*0.38, 296, 186, 16); ctx.stroke();
-
-  const stats = [
-    ['⏱️  Time saved', 'Hours → Minutes'],
-    ['📖  Tribal knowledge', 'Eliminated'],
-    ['🚀  PR velocity', '+340% faster'],
-    ['🤝  Expert found', 'Instantly'],
-  ];
-  for (let i = 0; i < stats.length; i++) {
-    const sy = H*0.38 + 34 + i * 40;
-    ctx.fillStyle = '#94a3b8'; ctx.font = '12px Segoe UI, system-ui';
-    ctx.textAlign = 'left'; ctx.fillText(stats[i][0], cx - 130, sy);
-    ctx.fillStyle = '#34d399'; ctx.font = 'bold 12px Segoe UI, system-ui';
-    ctx.textAlign = 'right'; ctx.fillText(stats[i][1], cx + 130, sy);
-    if (i < stats.length - 1) {
-      ctx.strokeStyle = '#ffffff0e'; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(cx - 128, sy + 12); ctx.lineTo(cx + 128, sy + 12); ctx.stroke();
-    }
-  }
-
-  // Parallax brand
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#64748b'; ctx.font = '11px Segoe UI, system-ui';
-  ctx.fillText('Powered by', cx, H*0.76);
-  const pGrd = ctx.createLinearGradient(cx - 65, 0, cx + 65, 0);
-  pGrd.addColorStop(0, '#a78bfa'); pGrd.addColorStop(1, '#818cf8');
-  ctx.fillStyle = pGrd; ctx.font = 'bold 26px Segoe UI, system-ui';
-  ctx.fillText('Parallax', cx, H*0.83);
-  ctx.fillStyle = '#475569'; ctx.font = '11px Segoe UI, system-ui';
-  ctx.fillText('The Glance Internal Developer Platform', cx, H*0.88);
-
-  // Replay
-  const ry = H*0.94;
-  ctx.fillStyle = '#100a2a';
-  rr2(ctx, cx - 75, ry - 19, 150, 38, 19); ctx.fill();
-  ctx.strokeStyle = '#7c3aed88'; ctx.lineWidth = 1.5;
-  rr2(ctx, cx - 75, ry - 19, 150, 38, 19); ctx.stroke();
-  ctx.fillStyle = '#a78bfa'; ctx.font = 'bold 13px Segoe UI, system-ui';
-  ctx.fillText('▶  Play Again', cx, ry + 5);
-}
-
-// ── Main draw ─────────────────────────────────────────────────────
-function draw() {
-  ctx.clearRect(0, 0, W, H);
-
-  if (state === 'title') { drawTitle(); return; }
-  if (state === 'end')   { drawEnd();  return; }
-
-  const fast = (state === 'fast');
-
-  // Background
-  const bg = ctx.createLinearGradient(0, 0, 0, H);
-  bg.addColorStop(0, '#0a0818'); bg.addColorStop(1, '#0d1a2d');
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-
-  drawScene(fast);
-
-  // Runner
-  const runCX = W / 2;
-  const runCY = H * 0.73;
-  const wobX  = wobbleTimer > 0 ? Math.sin(wobbleTimer * 0.55) * 10 : 0;
-  drawRunner(runCX, runCY, fast, hurtLvl, wobX);
-
-  // Transform flash / animation
-  if (state === 'transform') {
-    const tf = transformT / 88;
-    if (transformT < 18) {
-      ctx.fillStyle = `rgba(255,255,255,${0.85 * (1 - transformT/18)})`;
-      ctx.fillRect(0, 0, W, H);
-    }
-    drawRunner(runCX, runCY, tf > 0.45, 0, 0);
-    // Particle ring
-    for (let i = 0; i < 18; i++) {
-      const a = (i/18) * Math.PI*2 + transformT * 0.09;
-      const r = 22 + tf * 75;
-      const px = runCX + Math.cos(a) * r;
-      const py = runCY - 20 + Math.sin(a) * r * 0.4;
-      ctx.fillStyle = `rgba(167,139,250,${(1-tf)*0.8})`;
-      ctx.beginPath(); ctx.arc(px, py, 3 + tf*5, 0, Math.PI*2); ctx.fill();
-    }
-    if (tf > 0.55) {
-      ctx.fillStyle = `rgba(124,58,237,${(tf-0.55)*2.2 * 0.55})`;
-      ctx.fillRect(0, 0, W, H);
-    }
-    return;
-  }
-
-  // Wrong-answer flash sides
-  if (wobbleTimer > 22) {
-    const alpha = (wobbleTimer - 22) / 14 * 0.38;
-    ctx.fillStyle = `rgba(220, 38, 38, ${alpha})`;
-    if (wobbleDir === 0) ctx.fillRect(0, 0, W/2, H);
-    else ctx.fillRect(W/2, 0, W/2, H);
-  }
-
-  if (state === 'obstacle') drawObstacleUI();
-  if (state === 'parallax') drawParallaxScreen();
-  if (state === 'fast')     drawFastAnswerOverlay();
-}
-
-// ── Game loop ─────────────────────────────────────────────────────
+// ══════════════════════════════════════════════════════════════════
+// Main loop
+// ══════════════════════════════════════════════════════════════════
 function loop() {
   update();
-  draw();
+  composer.render();
   requestAnimationFrame(loop);
 }
 loop();
