@@ -372,32 +372,41 @@ const btnReplay   = document.getElementById('btnReplay');
 // ══════════════════════════════════════════════════════════════════
 const OBSTACLES = [
   {
-    q: "Which repo should I work on?",
-    icon: "🗂️",
+    q: "How does this SDK actually connect to the main app?",
+    icon: "🧩",
     thought: "Okay... where do I even start?",
     opts: [
-      { t: "Search Confluence", f: "📄 Last updated 2021..." },
+      { t: "Search the wiki", f: "📄 Last updated 2021..." },
       { t: "Ask in #engineering", f: "💬 Crickets... no reply" }
     ]
   },
   {
-    q: "Who's the expert for this module?",
-    icon: "👤",
-    thought: "Great, now I'm stuck too.",
+    q: "What does this service depend on, and who calls it?",
+    icon: "🕸️",
+    thought: "There's no map for any of this...",
     opts: [
-      { t: "Check git blame", f: "🤔 That dev left the team" },
-      { t: "Ask your buddy", f: "🏖️  They're on leave!" }
+      { t: "Check the architecture doc", f: "📉 Diagram is 3 versions old" },
+      { t: "grep the codebase", f: "🌀 47 unrelated matches" }
     ]
   },
   {
-    q: "How do I even test this locally?",
-    icon: "🧪",
-    thought: "I'm never shipping this...",
+    q: "What does this microservice even do?",
+    icon: "❓",
+    thought: "Nobody wrote this down anywhere...",
     opts: [
-      { t: "Read the README", f: "📝 3 years out of date" },
-      { t: "Ping the on-call", f: "😶 Seen 2h ago..." }
+      { t: "Read the README", f: "📝 Just says 'TODO'" },
+      { t: "Ask the on-call", f: "😶 Seen 2h ago..." }
     ]
   }
+//  {
+    // q: "What are the gotchas here before I touch this?",
+  //   icon: "💣",
+  //   thought: "I'm never shipping this...",
+  //   opts: [
+  //     { t: "Check git blame", f: "🤔 That dev left the team" },
+  //     { t: "Ask your buddy", f: "🏖️  They're on leave!" }
+  //   ]
+  // }
 ];
 
 const THOUGHT_PARALLAX  = "There has to be a better way...";
