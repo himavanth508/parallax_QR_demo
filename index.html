@@ -31,7 +31,7 @@
   #webgl { position:absolute; inset:0; display:block; width:100%; height:100%; }
 
   #ui { position:absolute; inset:0; pointer-events:none; }
-  #ui button { pointer-events:auto; }
+  #ui button, #ui a { pointer-events:auto; }
 
   .flashFull, .flashHalf {
     position:absolute; top:0; bottom:0; opacity:0; transition:none;
@@ -94,6 +94,10 @@
   .glowBtn.replayBtn {
     background:#100a2a; color:#a78bfa; border:1.5px solid rgba(124,58,237,0.55);
     padding:11px 26px; font-size:13px; box-shadow:none; animation:none;
+  }
+  .glowBtn.tryBtn {
+    display:inline-flex; align-items:center; justify-content:center;
+    text-decoration:none; padding:14px 30px; font-size:15px; margin-top:18px;
   }
 
   @keyframes pulseGlow {
@@ -174,6 +178,18 @@
   .optBtn.tried .optFail::before { content:'✗  '; color:#fca5a5; font-weight:800; }
   .optBtn.disabled { pointer-events:none; opacity:0.55; }
   .optBtn.disabled:not(.tried) { filter:grayscale(0.4); }
+
+  .optBtn.parallaxOpt {
+    background:linear-gradient(160deg, rgba(124,58,237,0.55), rgba(30,20,60,0.9));
+    border-color:#c084fc;
+    animation: parallaxOptGlow 1.6s ease-in-out infinite;
+  }
+  .optBtn.parallaxOpt .optHint { color:#e9d5ff; }
+  .optBtn.parallaxOpt .optLabel { color:#fff; text-shadow:0 0 8px rgba(192,132,252,0.7); }
+  @keyframes parallaxOptGlow {
+    0%,100% { box-shadow: 0 0 0 0 rgba(192,132,252,0.4); }
+    50%     { box-shadow: 0 0 14px 3px rgba(192,132,252,0.55); }
+  }
 
   /* ---------- Parallax screen ---------- */
   #screenParallax { justify-content:flex-start; align-items:center; }
@@ -271,7 +287,7 @@
 
     <section id="screenObstacle" class="screen">
       <div class="card questionCard">
-        <div class="qEyebrow">⚠ BLOCKER</div>
+        <div class="qEyebrow" id="qEyebrow">⚠ BLOCKER</div>
         <div class="qIcon" id="qIcon"></div>
         <h2 id="qText"></h2>
         <div class="qMeta" id="qMeta"></div>
@@ -294,10 +310,10 @@
 
     <section id="screenParallax" class="screen">
       <div class="card desperationCard">
-        <div class="bigIcon small">😩</div>
-        <h2>Nothing is working!</h2>
-        <p>You tried everything...</p>
-        <p class="emph">There has to be a better way.</p>
+        <div class="bigIcon small">😵</div>
+        <h2>The grind finally caught up with you.</h2>
+        <p>All that manual, repetitive work wore you out.</p>
+        <p class="emph">Maybe it's time to let Parallax take it from here.</p>
       </div>
       <button id="btnParallax" class="glowBtn parallaxBtn" type="button">⚡ USE PARALLAX</button>
     </section>
@@ -317,6 +333,7 @@
         <div class="parallaxWord">Parallax</div>
         <div class="idpTag">The Glance Internal Developer Platform</div>
       </div>
+      <a id="linkParallax" class="glowBtn tryBtn" href="https://parallax.sg4.internal.sgp.glance.com/launchpad" target="_blank" rel="noopener">🚀 Try Parallax</a>
       <button id="btnReplay" class="glowBtn replayBtn" type="button">▶ Play Again</button>
     </section>
   </div>
@@ -351,6 +368,7 @@ const flashWhite = document.getElementById('flashWhite');
 const flashPurple= document.getElementById('flashPurple');
 const thoughtBubble = document.getElementById('thoughtBubble');
 
+const qEyebrow = document.getElementById('qEyebrow');
 const qIcon  = document.getElementById('qIcon');
 const qText  = document.getElementById('qText');
 const qMeta  = document.getElementById('qMeta');
@@ -397,19 +415,40 @@ const OBSTACLES = [
       { t: "Read the README", f: "📝 Just says 'TODO'" },
       { t: "Ask the on-call", f: "😶 Seen 2h ago..." }
     ]
-  }
-//  {
-    // q: "What are the gotchas here before I touch this?",
+  },
+  // {
+  //   q: "What are the gotchas here before I touch this?",
   //   icon: "💣",
   //   thought: "I'm never shipping this...",
   //   opts: [
   //     { t: "Check git blame", f: "🤔 That dev left the team" },
   //     { t: "Ask your buddy", f: "🏖️  They're on leave!" }
   //   ]
-  // }
+  // },
+  {
+    q: "How do I get this reviewed without waiting days?",
+    icon: "⏳",
+    thought: "There has to be a better way...",
+    tag: "⚡ YOUR CALL",
+    opts: [
+      { t: "Wait for a reviewer", f: "😴 3 days and counting..." },
+      { t: "⚡ Use Parallax", parallax: true }
+    ]
+  },
+  {
+    q: "How do I ship this without breaking prod?",
+    icon: "🚨",
+    thought: "My legs feel like they're about to give out...",
+    tag: "⚡ YOUR CALL",
+    opts: [
+      { t: "Test it manually, again", f: "🥴 Missed an edge case..." },
+      { t: "⚡ Use Parallax", parallax: true }
+    ]
+  }
 ];
 
 const THOUGHT_PARALLAX  = "There has to be a better way...";
+const THOUGHT_TIRED     = "My legs just... gave out.";
 const THOUGHT_FAST      = "Wait... this is actually working!";
 const THOUGHT_END       = "That was way easier than I thought.";
 
@@ -430,7 +469,7 @@ const STATS = [
 // ══════════════════════════════════════════════════════════════════
 // Game state (frame-based timers — logic ported verbatim)
 // ══════════════════════════════════════════════════════════════════
-let state = 'title';  // title | obstacle | parallax | transform | fast | end
+let state = 'title';  // title | obstacle | collapse | parallax | transform | fast | end
 let obsIdx   = 0;
 let optTried = [false, false];
 let optFails = ['', ''];
@@ -446,6 +485,9 @@ let curSpeed  = baseSpeed;
 let transformT = 0;
 let fastIdx   = 0;
 let fastTimer = 0;
+
+const COLLAPSE_FRAMES = 70;
+let collapseT = 0;
 
 // ══════════════════════════════════════════════════════════════════
 // Game logic
@@ -464,7 +506,7 @@ function startGame() {
 function resetAll() {
   obsIdx = 0; optTried = [false, false]; optFails = ['', ''];
   hurtLvl = 0; wobbleTimer = 0; nextObsTimer = 0;
-  transformT = 0; fastIdx = 0; fastTimer = 0;
+  transformT = 0; fastIdx = 0; fastTimer = 0; collapseT = 0;
   curSpeed = baseSpeed;
   clearConfetti();
 }
@@ -472,8 +514,15 @@ function resetAll() {
 function tryOption(idx) {
   if (state !== 'obstacle') return;
   if (optTried[0] || optTried[1]) return;   // block once any answer is chosen
+  const opt = OBSTACLES[obsIdx].opts[idx];
+
+  if (opt.parallax) {
+    triggerTransform();
+    return;
+  }
+
   optTried[idx] = true;
-  optFails[idx] = OBSTACLES[obsIdx].opts[idx].f;
+  optFails[idx] = opt.f;
   failBanner.textContent = optFails[idx];
   hurtLvl++;
   wobbleTimer = 36;
@@ -489,8 +538,11 @@ function tryOption(idx) {
 function advanceObstacle() {
   obsIdx++;
   if (obsIdx >= OBSTACLES.length) {
-    state = 'parallax'; showScreen('parallax');
-    showThought(THOUGHT_PARALLAX, 'stressed');
+    // Went through every chance to use Parallax and never took it — burns out
+    state = 'collapse';
+    collapseT = 0;
+    showScreen(null);
+    showThought(THOUGHT_TIRED, 'stressed');
     return;
   }
   optTried = [false, false]; optFails = ['', ''];
@@ -499,17 +551,22 @@ function advanceObstacle() {
   renderObstacleCard();
 }
 
-function useParallax() {
-  if (state !== 'parallax') return;
+function triggerTransform() {
   state = 'transform';
   transformT = 0;
   showScreen(null);
   hideThought();
 }
 
+function useParallax() {
+  if (state !== 'parallax') return;
+  triggerTransform();
+}
+
 // ── Obstacle UI rendering ──────────────────────────────────────────
 function renderObstacleCard() {
   const obs = OBSTACLES[obsIdx];
+  qEyebrow.textContent = obs.tag || '⚠ BLOCKER';
   qIcon.textContent = obs.icon;
   qText.textContent = obs.q;
   qMeta.textContent = `Obstacle ${obsIdx + 1} of ${OBSTACLES.length}`;
@@ -524,6 +581,7 @@ function renderObstacleCard() {
     optLabels[i].textContent = obs.opts[i].t;
     optFailEls[i].textContent = '';
     optBtns[i].classList.remove('tried', 'disabled');
+    optBtns[i].classList.toggle('parallaxOpt', !!obs.opts[i].parallax);
   }
   failBanner.classList.remove('show');
   showThought(obs.thought, 'stressed');
@@ -1154,6 +1212,16 @@ function update() {
     if (nextObsTimer === 0) { failBanner.classList.remove('show'); advanceObstacle(); }
   }
 
+  if (state === 'collapse') {
+    collapseT++;
+    curSpeed = Math.max(0, curSpeed - 0.05);
+    if (collapseT >= COLLAPSE_FRAMES) {
+      hideThought();
+      state = 'parallax';
+      showScreen('parallax');
+    }
+  }
+
   if (state === 'transform') {
     transformT++;
     if (transformT >= 88) {
@@ -1245,13 +1313,17 @@ function updateFlashes() {
 function updateRunnerPose() {
   const fast = state === 'fast';
   const inTransform = state === 'transform';
+  const collapsing = state === 'collapse';
+  const ct = collapsing ? Math.min(1, collapseT / COLLAPSE_FRAMES) : 0;
   const tf = inTransform ? transformT/88 : 0;
   const showFastRig = fast || state === 'end' || (inTransform && tf > 0.45);
 
   runner.normalRig.visible = !showFastRig;
   runner.fastRig.visible = showFastRig;
 
-  const lp = frameT * (fast ? 0.24 : 0.085);
+  // Legs stagger and give out as the runner collapses from the grind
+  const strideEase = collapsing ? Math.max(0.08, 1 - ct * 0.92) : 1;
+  const lp = frameT * (fast ? 0.24 : 0.085) * strideEase;
   animateFigure(showFastRig ? runner.hero : runner.dev, lp, fast || showFastRig);
 
   // Hurt color shift (gray -> red) on the normal hoodie
@@ -1273,6 +1345,12 @@ function updateRunnerPose() {
   runner.root.rotation.z = wobX * 0.12;
   ringGroup.position.x = runner.root.position.x;
 
+  // Collapse: legs give out, runner tips forward and sinks toward the ground
+  const collapseEase = ct * ct;
+  runner.root.rotation.x = collapseEase * 1.2;
+  runner.root.position.y = -collapseEase * 0.32;
+  runner.sweat.visible = runner.sweat.visible || (collapsing && ct > 0.15);
+
   // Transform ring expansion
   if (inTransform) {
     ringGroup.visible = true;
@@ -1293,8 +1371,8 @@ function updateRunnerPose() {
   camera.fov += (targetFov - camera.fov) * 0.08;
   camera.updateProjectionMatrix();
 
-  const camZ = fast ? 6.3 : inTransform ? 5.9 - tf*0.5 : 5.6;
-  const camY = fast ? 2.9 : 2.75;
+  const camZ = fast ? 6.3 : inTransform ? 5.9 - tf*0.5 : collapsing ? 5.6 + collapseEase*0.5 : 5.6;
+  const camY = fast ? 2.9 : collapsing ? 2.75 - collapseEase*0.35 : 2.75;
   camera.position.x += (wobX*0.35 - camera.position.x) * 0.08;
   camera.position.y += (camY - camera.position.y) * 0.05;
   camera.position.z += (camZ - camera.position.z) * 0.05;
