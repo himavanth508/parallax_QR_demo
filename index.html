@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>SDLC Runner — Powered by Parallax</title>
+<title>Parallax</title>
 <script type="importmap">
 {
   "imports": {
@@ -258,7 +258,7 @@
         <div class="qMeta" id="qMeta"></div>
         <div class="dots" id="qDots"></div>
       </div>
-      <div class="failBanner" id="failBanner">😤 That didn't work... next!</div>
+      <div class="failBanner" id="failBanner"></div>
       <div class="options">
         <button class="optBtn" id="optBtn0" type="button">
           <span class="optHint">◀ TAP LEFT</span>
@@ -446,6 +446,7 @@ function tryOption(idx) {
   if (optTried[0] || optTried[1]) return;   // block once any answer is chosen
   optTried[idx] = true;
   optFails[idx] = OBSTACLES[obsIdx].opts[idx].f;
+  failBanner.textContent = optFails[idx];
   hurtLvl++;
   wobbleTimer = 36;
   wobbleDir   = idx;
@@ -1115,7 +1116,7 @@ function update() {
     t.position.z += dz;
     if (t.position.z > 4) t.position.z -= SKYLINE_SPAN;
   }
-  circuitTex.offset.y -= dz * 0.09;
+  circuitTex.offset.y += dz * 0.09;
 
   if (wobbleTimer > 0) wobbleTimer--;
 
